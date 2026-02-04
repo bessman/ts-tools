@@ -559,6 +559,372 @@ class TestFillModes:
 # ---- Edge cases and error handling ----
 
 
+class TestDiff:
+    """Tests for Series.diff() method."""
+
+    def test_diff_basic(self):
+        """Test basic difference calculation."""
+        data = {
+            datetime(2024, 1, 1): 10.0,
+            datetime(2024, 1, 2): 15.0,
+            datetime(2024, 1, 3): 18.0,
+            datetime(2024, 1, 4): 20.0,
+        }
+        series = Series(data)
+        diff = series.diff()
+
+        # First value is dropped, subsequent values are differences
+        # 15-10=5, 18-15=3, 20-18=2
+        expected_index = [
+            datetime(2024, 1, 2),
+            datetime(2024, 1, 3),
+            datetime(2024, 1, 4),
+        ]
+        expected_values = [5.0, 3.0, 2.0]
+
+        assert diff.index == expected_index
+        assert diff.values == expected_values
+
+    def test_diff_periods_default(self):
+        """Test that default periods is 1."""
+        data = {
+            datetime(2024, 1, 1): 10.0,
+            datetime(2024, 1, 2): 20.0,
+            datetime(2024, 1, 3): 25.0,
+        }
+        series = Series(data)
+        diff_default = series.diff()
+        diff_explicit = series.diff(periods=1)
+
+        assert diff_default.values == diff_explicit.values
+        assert diff_default.index == diff_explicit.index
+
+    def test_diff_periods_2(self):
+        """Test difference with periods=2."""
+        data = {
+            datetime(2024, 1, 1): 10.0,
+            datetime(2024, 1, 2): 15.0,
+            datetime(2024, 1, 3): 18.0,
+            datetime(2024, 1, 4): 20.0,
+            datetime(2024, 1, 5): 25.0,
+        }
+        series = Series(data)
+        diff = series.diff(periods=2)
+
+        # First 2 values are dropped
+        # 18-10=8, 20-15=5, 25-18=7
+        expected_index = [
+            datetime(2024, 1, 3),
+            datetime(2024, 1, 4),
+            datetime(2024, 1, 5),
+        ]
+        expected_values = [8.0, 5.0, 7.0]
+
+        assert diff.index == expected_index
+        assert diff.values == expected_values
+
+    def test_diff_periods_3(self):
+        """Test difference with periods=3."""
+        data = {
+            datetime(2024, 1, 1): 5.0,
+            datetime(2024, 1, 2): 10.0,
+            datetime(2024, 1, 3): 15.0,
+            datetime(2024, 1, 4): 25.0,
+            datetime(2024, 1, 5): 30.0,
+        }
+        series = Series(data)
+        diff = series.diff(periods=3)
+
+        # First 3 values are dropped
+        # 25-5=20, 30-10=20
+        expected_index = [datetime(2024, 1, 4), datetime(2024, 1, 5)]
+        expected_values = [20.0, 20.0]
+
+        assert diff.index == expected_index
+        assert diff.values == expected_values
+
+    def test_diff_negative_values(self):
+        """Test diff with negative values and decreasing series."""
+        data = {
+            datetime(2024, 1, 1): 20.0,
+            datetime(2024, 1, 2): 15.0,
+            datetime(2024, 1, 3): 10.0,
+            datetime(2024, 1, 4): 5.0,
+        }
+        series = Series(data)
+        diff = series.diff()
+
+        # Should have negative differences
+        # 15-20=-5, 10-15=-5, 5-10=-5
+        expected_values = [-5.0, -5.0, -5.0]
+        assert diff.values == expected_values
+
+    def test_diff_with_negative_values(self):
+        """Test diff with series containing negative values."""
+        data = {
+            datetime(2024, 1, 1): -10.0,
+            datetime(2024, 1, 2): -5.0,
+            datetime(2024, 1, 3): 0.0,
+            datetime(2024, 1, 4): 5.0,
+        }
+        series = Series(data)
+        diff = series.diff()
+
+        # -5-(-10)=5, 0-(-5)=5, 5-0=5
+        expected_values = [5.0, 5.0, 5.0]
+        assert diff.values == expected_values
+
+    def test_diff_zero_differences(self):
+        """Test diff when all values are the same."""
+        data = {
+            datetime(2024, 1, 1): 10.0,
+            datetime(2024, 1, 2): 10.0,
+            datetime(2024, 1, 3): 10.0,
+            datetime(2024, 1, 4): 10.0,
+        }
+        series = Series(data)
+        diff = series.diff()
+
+        # All differences should be 0
+        expected_values = [0.0, 0.0, 0.0]
+        assert diff.values == expected_values
+
+    def test_diff_empty_series(self):
+        """Test diff on empty series."""
+        series = Series({})
+        diff = series.diff()
+
+        assert len(diff) == 0
+        assert diff.index == []
+        assert diff.values == []
+
+    def test_diff_single_value(self):
+        """Test diff on single value series."""
+        data = {datetime(2024, 1, 1): 42.0}
+        series = Series(data)
+        diff = series.diff()
+
+        # Cannot compute any differences with only one value
+        assert len(diff) == 0
+        assert diff.index == []
+        assert diff.values == []
+
+    def test_diff_two_values(self):
+        """Test diff on series with exactly two values."""
+        data = {
+            datetime(2024, 1, 1): 10.0,
+            datetime(2024, 1, 2): 25.0,
+        }
+        series = Series(data)
+        diff = series.diff()
+
+        # Should have one difference
+        assert len(diff) == 1
+        assert diff.index == [datetime(2024, 1, 2)]
+        assert diff.values == [15.0]
+
+    def test_diff_periods_too_large(self):
+        """Test diff when periods >= series length."""
+        data = {
+            datetime(2024, 1, 1): 10.0,
+            datetime(2024, 1, 2): 20.0,
+            datetime(2024, 1, 3): 30.0,
+        }
+        series = Series(data)
+
+        # periods=3 should result in empty series
+        diff_3 = series.diff(periods=3)
+        assert len(diff_3) == 0
+
+        # periods=5 should also result in empty series
+        diff_5 = series.diff(periods=5)
+        assert len(diff_5) == 0
+
+    def test_diff_preserves_timezone(self):
+        """Test that diff preserves timezone."""
+        data = {
+            datetime(2024, 1, 1): 10.0,
+            datetime(2024, 1, 2): 20.0,
+            datetime(2024, 1, 3): 30.0,
+        }
+        series = (
+            Series(data, tz="Europe/Stockholm") if HAS_TIMEZONE_DB else Series(data)
+        )
+        diff = series.diff()
+
+        assert diff.tz == series.tz
+
+    @pytest.mark.skipif(not HAS_TIMEZONE_DB, reason="Requires timezone database")
+    def test_diff_with_aware_timestamps(self):
+        """Test diff with timezone-aware timestamps."""
+        stockholm = ZoneInfo("Europe/Stockholm")
+        data = {
+            datetime(2024, 1, 1, 10, 0, tzinfo=stockholm): 100.0,
+            datetime(2024, 1, 2, 10, 0, tzinfo=stockholm): 150.0,
+            datetime(2024, 1, 3, 10, 0, tzinfo=stockholm): 180.0,
+        }
+        series = Series(data, tz="Europe/Stockholm")
+        diff = series.diff()
+
+        # Verify timestamps maintain timezone
+        for ts in diff.index:
+            assert ts.tzinfo == stockholm
+
+        assert diff.values == [50.0, 30.0]
+
+    def test_diff_float_precision(self):
+        """Test diff maintains float precision."""
+        data = {
+            datetime(2024, 1, 1): 1.1,
+            datetime(2024, 1, 2): 2.3,
+            datetime(2024, 1, 3): 3.5,
+        }
+        series = Series(data)
+        diff = series.diff()
+
+        # Check approximate equality due to floating point
+        expected_values = [1.2, 1.2]
+        for actual, exp in zip(diff.values, expected_values):
+            assert abs(actual - exp) < 1e-10
+
+    def test_diff_preserves_chronological_order(self):
+        """Test that diff preserves chronological order."""
+        # Create unsorted data
+        data = {
+            datetime(2024, 1, 3): 30.0,
+            datetime(2024, 1, 1): 10.0,
+            datetime(2024, 1, 4): 40.0,
+            datetime(2024, 1, 2): 20.0,
+        }
+        series = Series(data)
+        diff = series.diff()
+
+        # Should be in chronological order
+        expected_index = [
+            datetime(2024, 1, 2),
+            datetime(2024, 1, 3),
+            datetime(2024, 1, 4),
+        ]
+        expected_values = [10.0, 10.0, 10.0]  # 20-10, 30-20, 40-30
+
+        assert diff.index == expected_index
+        assert diff.values == expected_values
+
+    def test_diff_returns_new_series(self):
+        """Test that diff returns a new Series object."""
+        data = {
+            datetime(2024, 1, 1): 10.0,
+            datetime(2024, 1, 2): 20.0,
+        }
+        series = Series(data)
+        diff = series.diff()
+
+        # Should be different objects
+        assert diff is not series
+
+    def test_diff_invalid_periods(self):
+        """Test diff with invalid periods raises error."""
+        data = {
+            datetime(2024, 1, 1): 10.0,
+            datetime(2024, 1, 2): 20.0,
+        }
+        series = Series(data)
+
+        # periods=0 should raise ValueError
+        with pytest.raises(ValueError, match="periods must be >= 1"):
+            series.diff(periods=0)
+
+        # Negative periods should raise ValueError
+        with pytest.raises(ValueError, match="periods must be >= 1"):
+            series.diff(periods=-1)
+
+    def test_diff_large_values(self):
+        """Test diff with large values."""
+        data = {
+            datetime(2024, 1, 1): 1e10,
+            datetime(2024, 1, 2): 1e10 + 1000,
+            datetime(2024, 1, 3): 1e10 + 2500,
+        }
+        series = Series(data)
+        diff = series.diff()
+
+        expected_values = [1000.0, 1500.0]
+        assert diff.values == expected_values
+
+    def test_diff_then_other_operations(self):
+        """Test that diff result can be used in other operations."""
+        data = {
+            datetime(2024, 1, 5): 10.0,
+            datetime(2024, 1, 15): 30.0,
+            datetime(2024, 2, 5): 50.0,
+            datetime(2024, 2, 15): 90.0,
+        }
+        series = Series(data)
+        diff = series.diff()
+
+        # Should be able to resample diff data
+        # Differences: 20, 20, 40
+        # Jan: 20, Feb: 20+40=60
+        monthly = diff.resample("M", agg=Agg.SUM)
+        assert monthly.data[datetime(2024, 1, 1)] == 20.0
+        assert monthly.data[datetime(2024, 2, 1)] == 60.0
+
+    def test_diff_chain_with_cumsum(self):
+        """Test that diff and cumsum are approximate inverses."""
+        data = {
+            datetime(2024, 1, 1): 10.0,
+            datetime(2024, 1, 2): 25.0,
+            datetime(2024, 1, 3): 35.0,
+            datetime(2024, 1, 4): 50.0,
+        }
+        series = Series(data)
+
+        # Compute diff then cumsum
+        diff = series.diff()
+        cumsum_of_diff = diff.cumsum(start=10.0)
+
+        # Should approximately recover original series (minus first value)
+        expected_values = [25.0, 35.0, 50.0]
+        for actual, exp in zip(cumsum_of_diff.values, expected_values):
+            assert abs(actual - exp) < 1e-10
+
+    def test_diff_with_gaps_in_time(self):
+        """Test diff with irregular time spacing."""
+        data = {
+            datetime(2024, 1, 1): 10.0,
+            datetime(2024, 1, 5): 20.0,  # 4 days later
+            datetime(2024, 1, 6): 25.0,  # 1 day later
+            datetime(2024, 2, 1): 50.0,  # 26 days later
+        }
+        series = Series(data)
+        diff = series.diff()
+
+        # Differences are just value-based, not time-aware
+        # 20-10=10, 25-20=5, 50-25=25
+        expected_values = [10.0, 5.0, 25.0]
+        assert diff.values == expected_values
+
+    def test_diff_monthly_data(self):
+        """Test diff on monthly aggregated data."""
+        data = {
+            datetime(2024, 1, 15): 100.0,
+            datetime(2024, 2, 15): 150.0,
+            datetime(2024, 3, 15): 180.0,
+            datetime(2024, 4, 15): 200.0,
+        }
+        series = Series(data)
+        monthly = series.resample("M", agg=Agg.SUM)
+        diff = monthly.diff()
+
+        # Monthly buckets at: Jan 1, Feb 1, Mar 1, Apr 1
+        # Differences: 150-100=50, 180-150=30, 200-180=20
+        expected_values = [50.0, 30.0, 20.0]
+        assert diff.values == expected_values
+
+
+# ---- Edge cases and error handling ----
+
+
 class TestEdgeCases:
     """Tests for edge cases and error conditions."""
 

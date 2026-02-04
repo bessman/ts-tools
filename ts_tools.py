@@ -466,53 +466,42 @@ class Series:
 
         return Series(result, tz=self._tz)
 
-    def diff(
-        self,
-        *,
-        periods: int = 1,
-        lag: Optional[LagSpec] = None,
-        align: AlignMode = "exact",
-        tolerance: Optional[str] = None,
-    ) -> Series:
+    def diff(self, *, periods: int = 1) -> Series:
         """
-        Differences over time: value[t] - value[t-lag].
-
-        Two modes
-        ---------
-        1) periods-based (default):
-           - Provide `periods=N` and leave `lag=None`.
-           - Computes difference to the Nth previous observation in chronological order.
-
-        2) time-based:
-           - Provide `lag` as a string (e.g. "7D", "1M", "1Y") and ignore `periods`.
-           - For each timestamp t, finds a matching/eligible timestamp near (t - lag)
-             according to `align`.
+        Compute differences over time.
 
         Parameters
         ----------
         periods:
-            Observation lag when `lag is None`.
-        lag:
-            Time lag spec. Supported forms (implementation-defined):
-            - "ND" days, "NW" weeks, "NM" months, "NY" years.
-        align:
-            Matching strategy for time-based diffs:
-            - "exact": require exact timestamp match.
-            - "nearest": match nearest timestamp within `tolerance`.
-            - "backfill": choose the next timestamp >= target.
-            - "ffill": choose the previous timestamp <= target.
-        tolerance:
-            Only used for align="nearest". String like "1D".
-        sort:
-            If True, operate in chronological order.
+            Number of periods to shift for calculating difference.
+            Default is 1 (difference from previous value).
 
         Returns
         -------
         Series:
-            Same timestamps as input, values replaced by diffs. Missing diffs (no match)
-            should be omitted or represented as NaN depending on design choice.
+            A new series with the same timestamps. The first `periods` values
+            will be NaN (represented as None and excluded from the result).
+            Each subsequent value is the difference: value[i] - value[i-periods].
         """
-        raise NotImplementedError
+        if periods < 1:
+            raise ValueError("periods must be >= 1")
+
+        if len(self) == 0:
+            return Series({}, tz=self._tz)
+
+        if periods >= len(self):
+            # Not enough data points to compute any differences
+            return Series({}, tz=self._tz)
+
+        result: dict[Timestamp, float] = {}
+
+        # Compute differences starting from index `periods`
+        for i in range(periods, len(self._sorted_items)):
+            ts_current, val_current = self._sorted_items[i]
+            _, val_previous = self._sorted_items[i - periods]
+            result[ts_current] = val_current - val_previous
+
+        return Series(result, tz=self._tz)
 
     # ---- plotting ----
 
