@@ -234,7 +234,7 @@ class Series:
         Parameters
         ----------
         rule:
-            "Y" year, "M" month, "W" week.
+            "Y" year, "M" month, "W" week, "D" day.
         agg:
             Aggregation to apply to values that fall within the same bucket.
         week:
@@ -252,6 +252,7 @@ class Series:
             - Y: Jan 1 00:00 of that year in the series timezone
             - M: first day 00:00 of that month
             - W (ISO): Monday 00:00 of that ISO week (week-year aware)
+            - D: day 00:00 of that day
         """
         from collections import defaultdict
         from statistics import median
@@ -285,7 +286,7 @@ class Series:
 
         # Handle fill
         if fill != "none":
-            result = self._apply_fill(result, fill)
+            result = self._apply_fill(result, fill, rule)
 
         return Series(result, tz=self._tz)
 
@@ -319,34 +320,77 @@ class Series:
                 weeks=iso_week - 1
             )
             return target_monday
+        elif rule == "D":
+            # Day: 00:00 of that day
+            return datetime(ts.year, ts.month, ts.day, tzinfo=tz_info)
         else:
             raise ValueError(f"Unsupported rule: {rule}")
 
     def _apply_fill(
-        self, data: dict[Timestamp, float], fill: FillMode
+        self, data: dict[Timestamp, float], fill: FillMode, rule: Rule
     ) -> dict[Timestamp, float]:
         """Apply fill strategy to bucket data."""
         if not data:
             return data
 
+        # Sort buckets chronologically
+        sorted_buckets = sorted(data.items())
+        min_bucket = sorted_buckets[0][0]
+        max_bucket = sorted_buckets[-1][0]
+
+        # Generate all buckets in the range
+        all_buckets = []
+        current = min_bucket
+        while current <= max_bucket:
+            all_buckets.append(current)
+            # Move to next bucket
+            if rule == "Y":
+                # Next year
+                current = datetime(current.year + 1, 1, 1, tzinfo=current.tzinfo)
+            elif rule == "M":
+                # Next month
+                if current.month == 12:
+                    current = datetime(current.year + 1, 1, 1, tzinfo=current.tzinfo)
+                else:
+                    current = datetime(
+                        current.year, current.month + 1, 1, tzinfo=current.tzinfo
+                    )
+            elif rule == "W":
+                # Next ISO week (7 days)
+                current = current + __import__("datetime").timedelta(days=7)
+            elif rule == "D":
+                # Next day
+                current = current + __import__("datetime").timedelta(days=1)
+
+        # Fill missing buckets
+        result: dict[Timestamp, float] = {}
         if isinstance(fill, (int, float)):
-            # Numeric fill: data is already complete, nothing to fill
-            return data
+            # Numeric fill: use the constant value for missing buckets
+            for bucket in all_buckets:
+                result[bucket] = data.get(bucket, float(fill))
         elif fill == "ffill":
-            # Forward fill: ensure buckets are sorted and fill gaps
-            sorted_buckets = sorted(data.items())
-            result = dict(sorted_buckets)
-            return result
+            # Forward fill: propagate last seen value
+            last_value = None
+            for bucket in all_buckets:
+                if bucket in data:
+                    last_value = data[bucket]
+                    result[bucket] = last_value
+                elif last_value is not None:
+                    result[bucket] = last_value
+                # If no previous value exists, skip this bucket
         else:
-            return data
+            # Should not reach here, but return data as-is
+            result = data
+
+        return result
 
     def to_yearly(self, agg: Agg = Agg.SUM, *, fill: FillMode = "none") -> Series:
         """Convenience alias for resample("Y", ...)."""
-        raise NotImplementedError
+        return self.resample("Y", agg=agg, fill=fill)
 
     def to_monthly(self, agg: Agg = Agg.SUM, *, fill: FillMode = "none") -> Series:
         """Convenience alias for resample("M", ...)."""
-        raise NotImplementedError
+        return self.resample("M", agg=agg, fill=fill)
 
     def to_weekly(
         self,
@@ -356,29 +400,7 @@ class Series:
         fill: FillMode = "none",
     ) -> Series:
         """Convenience alias for resample("W", ...)."""
-        raise NotImplementedError
-
-    # ---- frequency materialization (optional but useful) ----
-
-    def asfreq(self, rule: Literal["D"], *, fill: FillMode = "none") -> Series:
-        """
-        Materialize a regular frequency series (currently daily only).
-
-        Parameters
-        ----------
-        rule:
-            Only "D" supported (daily).
-        fill:
-            - "none": only keep existing dates (no-op for most inputs)
-            - numeric: fill missing days with constant
-            - "ffill": forward-fill last known value
-
-        Notes
-        -----
-        - Intended for daily-ish series where gaps exist and need to be filled.
-        - For low-frequency series (weekly/monthly), resample is typically preferred.
-        """
-        raise NotImplementedError
+        return self.resample("W", agg=agg, week=week, fill=fill)
 
     # ---- transforms: cumsum / diff ----
 
@@ -395,7 +417,7 @@ class Series:
         sort:
             If True, operate in chronological order (recommended).
         by:
-            If provided ("Y"/"M"/"W"), reset the cumulative sum at each bucket boundary.
+            If provided ("Y"/"M"/"W"/"D"), reset the cumulative sum at each bucket boundary.
 
         Returns
         -------

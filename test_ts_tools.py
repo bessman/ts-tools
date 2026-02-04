@@ -351,36 +351,210 @@ class TestResample:
 class TestFillModes:
     """Tests for fill parameter in resample."""
 
-    def test_fill_none(self, naive_data):
-        """Test fill='none' (default) - only existing buckets."""
-        series = Series(naive_data)
+    def test_fill_none_default(self):
+        """Test that fill='none' only returns existing buckets."""
+        data = {
+            datetime(2024, 1, 15): 10.0,
+            # No data in February
+            datetime(2024, 3, 15): 20.0,
+        }
+        series = Series(data)
         monthly = series.resample("M", agg=Agg.SUM, fill="none")
 
-        # Only Jan, Feb, Mar should exist
-        assert len(monthly) == 3
+        # Should only have Jan and Mar, no Feb
+        assert len(monthly) == 2
         assert datetime(2024, 1, 1) in monthly.data
-        assert datetime(2024, 2, 1) in monthly.data
+        assert datetime(2024, 2, 1) not in monthly.data
         assert datetime(2024, 3, 1) in monthly.data
 
-    def test_fill_numeric(self, naive_data):
-        """Test numeric fill (currently returns only existing buckets)."""
-        series = Series(naive_data)
+    def test_fill_numeric_zero(self):
+        """Test numeric fill with 0.0."""
+        data = {
+            datetime(2024, 1, 15): 10.0,
+            # No data in February
+            datetime(2024, 3, 15): 20.0,
+        }
+        series = Series(data)
         monthly = series.resample("M", agg=Agg.SUM, fill=0.0)
 
-        # Current implementation doesn't materialize missing buckets
-        # Just verify it doesn't error
+        # Should have Jan, Feb (filled with 0), and Mar
         assert len(monthly) == 3
+        assert monthly.data[datetime(2024, 1, 1)] == 10.0
+        assert monthly.data[datetime(2024, 2, 1)] == 0.0
+        assert monthly.data[datetime(2024, 3, 1)] == 20.0
 
-    def test_fill_ffill(self, naive_data):
-        """Test forward fill."""
-        series = Series(naive_data)
+    def test_fill_numeric_custom_value(self):
+        """Test numeric fill with custom value."""
+        data = {
+            datetime(2024, 1, 15): 10.0,
+            datetime(2024, 3, 15): 20.0,
+        }
+        series = Series(data)
+        monthly = series.resample("M", agg=Agg.SUM, fill=99.0)
+
+        # February should be filled with 99.0
+        assert monthly.data[datetime(2024, 2, 1)] == 99.0
+
+    def test_fill_numeric_int(self):
+        """Test numeric fill with integer value."""
+        data = {
+            datetime(2024, 1, 15): 10.0,
+            datetime(2024, 3, 15): 20.0,
+        }
+        series = Series(data)
+        monthly = series.resample("M", agg=Agg.SUM, fill=5)
+
+        # February should be filled with 5.0 (converted to float)
+        assert monthly.data[datetime(2024, 2, 1)] == 5.0
+        assert isinstance(monthly.data[datetime(2024, 2, 1)], float)
+
+    def test_fill_ffill_basic(self):
+        """Test forward fill basic case."""
+        data = {
+            datetime(2024, 1, 15): 10.0,
+            # No data in February
+            datetime(2024, 3, 15): 20.0,
+            # No data in April
+            datetime(2024, 5, 15): 30.0,
+        }
+        series = Series(data)
         monthly = series.resample("M", agg=Agg.SUM, fill="ffill")
 
-        # Current implementation returns sorted buckets
-        assert len(monthly) == 3
-        # Verify order is maintained
-        index = monthly.index
-        assert index == sorted(index)
+        # February should be filled with 10.0 (from January)
+        # April should be filled with 20.0 (from March)
+        assert len(monthly) == 5
+        assert monthly.data[datetime(2024, 1, 1)] == 10.0
+        assert monthly.data[datetime(2024, 2, 1)] == 10.0  # forward filled
+        assert monthly.data[datetime(2024, 3, 1)] == 20.0
+        assert monthly.data[datetime(2024, 4, 1)] == 20.0  # forward filled
+        assert monthly.data[datetime(2024, 5, 1)] == 30.0
+
+    def test_fill_ffill_no_initial_value(self):
+        """Test forward fill when first bucket is missing."""
+        data = {
+            # No data in January
+            datetime(2024, 2, 15): 10.0,
+            # No data in March
+            datetime(2024, 4, 15): 20.0,
+        }
+        series = Series(data)
+        monthly = series.resample("M", agg=Agg.SUM, fill="ffill")
+
+        # January should be skipped (no value to forward fill from)
+        # March should be filled with 10.0 (from February)
+        assert datetime(2024, 1, 1) not in monthly.data
+        assert monthly.data[datetime(2024, 2, 1)] == 10.0
+        assert monthly.data[datetime(2024, 3, 1)] == 10.0  # forward filled
+        assert monthly.data[datetime(2024, 4, 1)] == 20.0
+
+    def test_fill_ffill_yearly(self):
+        """Test forward fill with yearly resampling."""
+        data = {
+            datetime(2022, 6, 15): 100.0,
+            # No data in 2023
+            datetime(2024, 6, 15): 200.0,
+        }
+        series = Series(data)
+        yearly = series.resample("Y", agg=Agg.SUM, fill="ffill")
+
+        # 2023 should be filled with 100.0 (from 2022)
+        assert len(yearly) == 3
+        assert yearly.data[datetime(2022, 1, 1)] == 100.0
+        assert yearly.data[datetime(2023, 1, 1)] == 100.0  # forward filled
+        assert yearly.data[datetime(2024, 1, 1)] == 200.0
+
+    def test_fill_ffill_weekly(self):
+        """Test forward fill with weekly resampling."""
+        data = {
+            datetime(2024, 1, 1): 10.0,  # Monday, Week 1
+            # No data in Week 2
+            datetime(2024, 1, 15): 20.0,  # Monday, Week 3
+        }
+        series = Series(data)
+        weekly = series.resample("W", agg=Agg.SUM, fill="ffill")
+
+        # Week 2 should be filled with 10.0 (from Week 1)
+        assert len(weekly) == 3
+        week1 = datetime(2024, 1, 1)
+        week2 = datetime(2024, 1, 8)
+        week3 = datetime(2024, 1, 15)
+
+        assert weekly.data[week1] == 10.0
+        assert weekly.data[week2] == 10.0  # forward filled
+        assert weekly.data[week3] == 20.0
+
+    def test_fill_ffill_consecutive_gaps(self):
+        """Test forward fill with multiple consecutive missing buckets."""
+        data = {
+            datetime(2024, 1, 15): 10.0,
+            # No data in Feb, Mar, Apr
+            datetime(2024, 5, 15): 50.0,
+        }
+        series = Series(data)
+        monthly = series.resample("M", agg=Agg.SUM, fill="ffill")
+
+        # All middle months should be filled with 10.0
+        assert len(monthly) == 5
+        assert monthly.data[datetime(2024, 1, 1)] == 10.0
+        assert monthly.data[datetime(2024, 2, 1)] == 10.0
+        assert monthly.data[datetime(2024, 3, 1)] == 10.0
+        assert monthly.data[datetime(2024, 4, 1)] == 10.0
+        assert monthly.data[datetime(2024, 5, 1)] == 50.0
+
+    def test_fill_empty_series(self):
+        """Test fill with empty series."""
+        series = Series({})
+        monthly = series.resample("M", agg=Agg.SUM, fill=0.0)
+
+        # Should still be empty (no range to fill)
+        assert len(monthly) == 0
+
+    def test_fill_single_bucket(self):
+        """Test fill with single bucket (no gaps to fill)."""
+        data = {datetime(2024, 1, 15): 10.0}
+        series = Series(data)
+        monthly = series.resample("M", agg=Agg.SUM, fill="ffill")
+
+        # Should only have one bucket
+        assert len(monthly) == 1
+        assert monthly.data[datetime(2024, 1, 1)] == 10.0
+
+    @requires_timezone_db
+    def test_fill_with_timezone(self):
+        """Test fill with timezone-aware data."""
+        stockholm = ZoneInfo("Europe/Stockholm")
+        data = {
+            datetime(2024, 1, 15, 10, 0, tzinfo=stockholm): 10.0,
+            datetime(2024, 3, 15, 10, 0, tzinfo=stockholm): 20.0,
+        }
+        series = Series(data, tz="Europe/Stockholm")
+        monthly = series.resample("M", agg=Agg.SUM, fill="ffill")
+
+        # Bucket keys should maintain timezone
+        feb_bucket = datetime(2024, 2, 1, tzinfo=stockholm)
+        assert feb_bucket in monthly.data
+        assert monthly.data[feb_bucket] == 10.0  # forward filled
+
+    def test_fill_with_different_aggregations(self):
+        """Test that fill works with different aggregation types."""
+        data = {
+            datetime(2024, 1, 5): 10.0,
+            datetime(2024, 1, 10): 15.0,
+            datetime(2024, 3, 5): 20.0,
+        }
+        series = Series(data)
+
+        # Test with MEAN
+        monthly_mean = series.resample("M", agg=Agg.MEAN, fill=0.0)
+        assert monthly_mean.data[datetime(2024, 1, 1)] == 12.5  # (10+15)/2
+        assert monthly_mean.data[datetime(2024, 2, 1)] == 0.0
+        assert monthly_mean.data[datetime(2024, 3, 1)] == 20.0
+
+        # Test with COUNT
+        monthly_count = series.resample("M", agg=Agg.COUNT, fill=0.0)
+        assert monthly_count.data[datetime(2024, 1, 1)] == 2.0
+        assert monthly_count.data[datetime(2024, 2, 1)] == 0.0
+        assert monthly_count.data[datetime(2024, 3, 1)] == 1.0
 
 
 # ---- Edge cases and error handling ----
@@ -388,21 +562,6 @@ class TestFillModes:
 
 class TestEdgeCases:
     """Tests for edge cases and error conditions."""
-
-    def test_resample_unsupported_rule(self, naive_data):
-        """Test that unsupported rule raises error."""
-        series = Series(naive_data)
-        with pytest.raises(ValueError, match="Unsupported rule"):
-            series.resample("D", agg=Agg.SUM)  # type: ignore
-
-    def test_resample_unsupported_week_anchor(self, weekly_data):
-        """Test that unsupported week anchor raises error."""
-        series = Series(weekly_data)
-        # Create a fake week anchor (not ISO)
-        with pytest.raises(ValueError, match="Unsupported week anchor"):
-            # We can't easily test this without modifying the enum,
-            # but the check exists in the code
-            pass
 
     def test_single_value_series(self):
         """Test series with single value."""
@@ -455,6 +614,7 @@ class TestEdgeCases:
 class TestIntegration:
     """Integration tests combining multiple operations."""
 
+    @requires_timezone_db
     def test_timezone_conversion_and_resample(self):
         """Test timezone conversion followed by resampling."""
         utc = ZoneInfo("UTC")
