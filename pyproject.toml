@@ -22,5 +22,8 @@ dynamic = ["version", "description"]
 [project.optional-dependencies]
 plot = ["matplotlib"]
 
+[dependency-groups]
+dev = ["pytest", "black", "isort", "mypy"]
+
 [project.urls]
 Home = "https://github.com/yourusername/ts-tools"
