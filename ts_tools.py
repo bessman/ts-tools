@@ -477,7 +477,36 @@ class Series:
     # ---- repr ----
 
     def __repr__(self) -> str:
-        raise NotImplementedError
+        # Metadata line
+        if self._tz is not None:
+            header = f"Series(tz='{self._tz}', length={len(self)})"
+        else:
+            header = f"Series(length={len(self)})"
+
+        # Empty series
+        if len(self) == 0:
+            return header
+
+        # Determine items to display
+        if len(self) <= 6:
+            items_to_show = self._sorted_items
+            truncated = False
+        else:
+            items_to_show = self._sorted_items[:3] + self._sorted_items[-3:]
+            truncated = True
+
+        # Format data lines
+        lines = [header]
+        for i, (ts, value) in enumerate(items_to_show):
+            # Insert ellipsis after first 3 items if truncated
+            if truncated and i == 3:
+                lines.append("...")
+
+            ts_str = ts.isoformat()
+            value_str = f"{value:.4f}"
+            lines.append(f"{ts_str}    {value_str}")
+
+        return "\n".join(lines)
 
 
 # ---- Free functions ----
