@@ -8,7 +8,6 @@ from datetime import datetime
 from ts_tools import (
     Series,
     Agg,
-    WeekAnchor,
     PlotOptions,
 )
 
@@ -245,7 +244,7 @@ class TestResample:
     def test_resample_weekly_sum(self, weekly_data):
         """Test weekly (ISO) resampling with sum aggregation."""
         series = Series(weekly_data)
-        weekly = series.resample("W", agg=Agg.SUM, week=WeekAnchor.ISO)
+        weekly = series.resample("W", agg=Agg.SUM)
 
         # Week 1 (Jan 1-7): 5 + 10 = 15
         # Week 2 (Jan 8-14): 15 + 20 = 35
@@ -359,7 +358,7 @@ class TestFillModes:
             datetime(2024, 3, 15): 20.0,
         }
         series = Series(data)
-        monthly = series.resample("M", agg=Agg.SUM, fill="none")
+        monthly = series.resample("M", agg=Agg.SUM).fill("none", rule="M")
 
         # Should only have Jan and Mar, no Feb
         assert len(monthly) == 2
@@ -375,7 +374,7 @@ class TestFillModes:
             datetime(2024, 3, 15): 20.0,
         }
         series = Series(data)
-        monthly = series.resample("M", agg=Agg.SUM, fill=0.0)
+        monthly = series.resample("M", agg=Agg.SUM).fill(0.0, rule="M")
 
         # Should have Jan, Feb (filled with 0), and Mar
         assert len(monthly) == 3
@@ -390,7 +389,7 @@ class TestFillModes:
             datetime(2024, 3, 15): 20.0,
         }
         series = Series(data)
-        monthly = series.resample("M", agg=Agg.SUM, fill=99.0)
+        monthly = series.resample("M", agg=Agg.SUM).fill(99.0, rule="M")
 
         # February should be filled with 99.0
         assert monthly.data[datetime(2024, 2, 1)] == 99.0
@@ -402,7 +401,7 @@ class TestFillModes:
             datetime(2024, 3, 15): 20.0,
         }
         series = Series(data)
-        monthly = series.resample("M", agg=Agg.SUM, fill=5)
+        monthly = series.resample("M", agg=Agg.SUM).fill(5, rule="M")
 
         # February should be filled with 5.0 (converted to float)
         assert monthly.data[datetime(2024, 2, 1)] == 5.0
@@ -418,7 +417,7 @@ class TestFillModes:
             datetime(2024, 5, 15): 30.0,
         }
         series = Series(data)
-        monthly = series.resample("M", agg=Agg.SUM, fill="ffill")
+        monthly = series.resample("M", agg=Agg.SUM).fill("ffill", rule="M")
 
         # February should be filled with 10.0 (from January)
         # April should be filled with 20.0 (from March)
@@ -438,7 +437,7 @@ class TestFillModes:
             datetime(2024, 4, 15): 20.0,
         }
         series = Series(data)
-        monthly = series.resample("M", agg=Agg.SUM, fill="ffill")
+        monthly = series.resample("M", agg=Agg.SUM).fill("ffill", rule="M")
 
         # January should be skipped (no value to forward fill from)
         # March should be filled with 10.0 (from February)
@@ -455,7 +454,7 @@ class TestFillModes:
             datetime(2024, 6, 15): 200.0,
         }
         series = Series(data)
-        yearly = series.resample("Y", agg=Agg.SUM, fill="ffill")
+        yearly = series.resample("Y", agg=Agg.SUM).fill("ffill", rule="Y")
 
         # 2023 should be filled with 100.0 (from 2022)
         assert len(yearly) == 3
@@ -471,7 +470,7 @@ class TestFillModes:
             datetime(2024, 1, 15): 20.0,  # Monday, Week 3
         }
         series = Series(data)
-        weekly = series.resample("W", agg=Agg.SUM, fill="ffill")
+        weekly = series.resample("W", agg=Agg.SUM).fill("ffill", rule="W")
 
         # Week 2 should be filled with 10.0 (from Week 1)
         assert len(weekly) == 3
@@ -491,7 +490,7 @@ class TestFillModes:
             datetime(2024, 5, 15): 50.0,
         }
         series = Series(data)
-        monthly = series.resample("M", agg=Agg.SUM, fill="ffill")
+        monthly = series.resample("M", agg=Agg.SUM).fill("ffill", rule="M")
 
         # All middle months should be filled with 10.0
         assert len(monthly) == 5
@@ -504,7 +503,7 @@ class TestFillModes:
     def test_fill_empty_series(self):
         """Test fill with empty series."""
         series = Series({})
-        monthly = series.resample("M", agg=Agg.SUM, fill=0.0)
+        monthly = series.resample("M", agg=Agg.SUM).fill(0.0, rule="M")
 
         # Should still be empty (no range to fill)
         assert len(monthly) == 0
@@ -513,7 +512,7 @@ class TestFillModes:
         """Test fill with single bucket (no gaps to fill)."""
         data = {datetime(2024, 1, 15): 10.0}
         series = Series(data)
-        monthly = series.resample("M", agg=Agg.SUM, fill="ffill")
+        monthly = series.resample("M", agg=Agg.SUM).fill("ffill", rule="M")
 
         # Should only have one bucket
         assert len(monthly) == 1
@@ -528,7 +527,7 @@ class TestFillModes:
             datetime(2024, 3, 15, 10, 0, tzinfo=stockholm): 20.0,
         }
         series = Series(data, tz="Europe/Stockholm")
-        monthly = series.resample("M", agg=Agg.SUM, fill="ffill")
+        monthly = series.resample("M", agg=Agg.SUM).fill("ffill", rule="M")
 
         # Bucket keys should maintain timezone
         feb_bucket = datetime(2024, 2, 1, tzinfo=stockholm)
@@ -545,13 +544,13 @@ class TestFillModes:
         series = Series(data)
 
         # Test with MEAN
-        monthly_mean = series.resample("M", agg=Agg.MEAN, fill=0.0)
+        monthly_mean = series.resample("M", agg=Agg.MEAN).fill(0.0, rule="M")
         assert monthly_mean.data[datetime(2024, 1, 1)] == 12.5  # (10+15)/2
         assert monthly_mean.data[datetime(2024, 2, 1)] == 0.0
         assert monthly_mean.data[datetime(2024, 3, 1)] == 20.0
 
         # Test with COUNT
-        monthly_count = series.resample("M", agg=Agg.COUNT, fill=0.0)
+        monthly_count = series.resample("M", agg=Agg.COUNT).fill(0.0, rule="M")
         assert monthly_count.data[datetime(2024, 1, 1)] == 2.0
         assert monthly_count.data[datetime(2024, 2, 1)] == 0.0
         assert monthly_count.data[datetime(2024, 3, 1)] == 1.0
@@ -596,7 +595,7 @@ class TestEdgeCases:
             datetime(2025, 1, 6): 30.0,  # Mon, Week 2 of 2025
         }
         series = Series(data)
-        weekly = series.resample("W", agg=Agg.SUM, week=WeekAnchor.ISO)
+        weekly = series.resample("W", agg=Agg.SUM)
 
         # Both Dec 30 and Jan 5 should be in same ISO week
         # Should result in 2 buckets

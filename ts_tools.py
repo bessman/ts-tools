@@ -15,8 +15,9 @@ from __future__ import annotations
 
 __version__ = "0.1.0"
 
+from collections import defaultdict
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta
 from enum import Enum
 from typing import (
     Any,
@@ -27,6 +28,7 @@ from typing import (
     Optional,
     Sequence,
 )
+from statistics import median
 from warnings import warn
 import zoneinfo
 from zoneinfo import ZoneInfo
@@ -52,7 +54,7 @@ Timestamp = datetime
 TimeSeriesDict = Mapping[Timestamp, float]
 MutableTimeSeriesDict = MutableMapping[Timestamp, float]
 
-Rule = Literal["Y", "M", "W"]  # Year, Month, ISO Week
+Rule = Literal["Y", "M", "W"]  # Year, Month, Week
 FillMode = Literal["none", "ffill"] | float | int
 
 AlignMode = Literal["exact", "nearest", "backfill", "ffill"]
@@ -72,17 +74,6 @@ class Agg(str, Enum):
     COUNT = "count"
     FIRST = "first"
     LAST = "last"
-
-
-class WeekAnchor(str, Enum):
-    """
-    Week definition to use for weekly bucketing.
-
-    ISO: Weeks start Monday and are numbered according to ISO-8601; the "week-year"
-    can differ from the calendar year around New Year.
-    """
-
-    ISO = "iso"
 
 
 @dataclass(frozen=True, slots=True)
@@ -225,8 +216,6 @@ class Series:
         rule: Rule,
         *,
         agg: Agg = Agg.SUM,
-        week: WeekAnchor = WeekAnchor.ISO,
-        fill: FillMode = "none",
     ) -> Series:
         """
         Aggregate values into calendar buckets.
@@ -237,13 +226,6 @@ class Series:
             "Y" year, "M" month, "W" week, "D" day.
         agg:
             Aggregation to apply to values that fall within the same bucket.
-        week:
-            Week definition. Currently only ISO is supported.
-        fill:
-            How to handle missing buckets after aggregation.
-            - "none" (default): only output buckets that exist in the input.
-            - numeric: output missing buckets as that constant.
-            - "ffill": forward-fill aggregated bucket values (requires bucket ordering).
 
         Returns
         -------
@@ -254,14 +236,11 @@ class Series:
             - W (ISO): Monday 00:00 of that ISO week (week-year aware)
             - D: day 00:00 of that day
         """
-        from collections import defaultdict
-        from statistics import median
-
         # Group values by bucket
         buckets: dict[Timestamp, list[float]] = defaultdict(list)
 
         for ts, value in self._sorted_items:
-            bucket_key = self._get_bucket_key(ts, rule, week)
+            bucket_key = self._get_bucket_key(ts, rule)
             buckets[bucket_key].append(value)
 
         # Apply aggregation
@@ -284,13 +263,9 @@ class Series:
             elif agg == Agg.LAST:
                 result[bucket_key] = values[-1]
 
-        # Handle fill
-        if fill != "none":
-            result = self._apply_fill(result, fill, rule)
-
         return Series(result, tz=self._tz)
 
-    def _get_bucket_key(self, ts: Timestamp, rule: Rule, week: WeekAnchor) -> Timestamp:
+    def _get_bucket_key(self, ts: Timestamp, rule: Rule) -> Timestamp:
         """Compute bucket start timestamp for a given timestamp and rule."""
         tz_info = ts.tzinfo
 
@@ -301,9 +276,6 @@ class Series:
             # Month: first day 00:00 of that month
             return datetime(ts.year, ts.month, 1, tzinfo=tz_info)
         elif rule == "W":
-            # ISO Week: Monday 00:00 of that ISO week
-            if week != WeekAnchor.ISO:
-                raise ValueError(f"Unsupported week anchor: {week}")
             # Get ISO calendar (year, week, day_of_week)
             iso_year, iso_week, _ = ts.isocalendar()
             # Find the Monday of that ISO week
@@ -312,13 +284,9 @@ class Series:
             # Find the Monday of week 1
             jan_4_iso = jan_4.isocalendar()
             days_to_monday = jan_4_iso[2] - 1  # day_of_week is 1-7 (Mon-Sun)
-            week_1_monday = jan_4 - __import__("datetime").timedelta(
-                days=days_to_monday
-            )
+            week_1_monday = jan_4 - timedelta(days=days_to_monday)
             # Add weeks to get to the target week
-            target_monday = week_1_monday + __import__("datetime").timedelta(
-                weeks=iso_week - 1
-            )
+            target_monday = week_1_monday + timedelta(weeks=iso_week - 1)
             return target_monday
         elif rule == "D":
             # Day: 00:00 of that day
@@ -356,11 +324,11 @@ class Series:
                         current.year, current.month + 1, 1, tzinfo=current.tzinfo
                     )
             elif rule == "W":
-                # Next ISO week (7 days)
-                current = current + __import__("datetime").timedelta(days=7)
+                # Next week
+                current = current + timedelta(days=7)
             elif rule == "D":
                 # Next day
-                current = current + __import__("datetime").timedelta(days=1)
+                current = current + timedelta(days=1)
 
         # Fill missing buckets
         result: dict[Timestamp, float] = {}
@@ -384,23 +352,47 @@ class Series:
 
         return result
 
-    def to_yearly(self, agg: Agg = Agg.SUM, *, fill: FillMode = "none") -> Series:
-        """Convenience alias for resample("Y", ...)."""
-        return self.resample("Y", agg=agg, fill=fill)
-
-    def to_monthly(self, agg: Agg = Agg.SUM, *, fill: FillMode = "none") -> Series:
-        """Convenience alias for resample("M", ...)."""
-        return self.resample("M", agg=agg, fill=fill)
-
-    def to_weekly(
+    def fill(
         self,
-        agg: Agg = Agg.SUM,
+        mode: FillMode,
         *,
-        week: WeekAnchor = WeekAnchor.ISO,
-        fill: FillMode = "none",
+        rule: Rule,
     ) -> Series:
-        """Convenience alias for resample("W", ...)."""
-        return self.resample("W", agg=agg, week=week, fill=fill)
+        """
+        Add missing dates in a time series.
+
+        Parameters
+        ----------
+        mode:
+            How to add missing dates:
+            - "none": no filling, return series as-is.
+            - numeric (int or float): add missing dates with this constant value.
+            - "ffill": forward-fill from the last seen value.
+        rule:
+            Rule ("Y"/"M"/"W"/"D") used to determine spacing.
+
+        Returns
+        -------
+        Series:
+            A new series with added dates.
+        """
+        if mode == "none":
+            return Series(self._data, tz=self._tz)
+
+        result = self._apply_fill(self._data, mode, rule)
+        return Series(result, tz=self._tz)
+
+    def to_yearly(self, agg: Agg = Agg.SUM) -> Series:
+        """Convenience alias for resample("Y", agg=...)."""
+        return self.resample("Y", agg=agg)
+
+    def to_monthly(self, agg: Agg = Agg.SUM) -> Series:
+        """Convenience alias for resample("M", agg=...)."""
+        return self.resample("M", agg=agg)
+
+    def to_weekly(self, agg: Agg = Agg.SUM) -> Series:
+        """Convenience alias for resample("W", agg=...)."""
+        return self.resample("W", agg=agg)
 
     # ---- transforms: cumsum / diff ----
 
