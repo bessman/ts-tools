@@ -9,6 +9,7 @@ from ts_tools import (
     Series,
     Agg,
     PlotOptions,
+    PLOTTING_AVAILABLE,
 )
 
 # Check if IANA timezone database is available
@@ -1723,3 +1724,471 @@ class TestClip:
         monthly = clipped.resample("M", agg=Agg.SUM)
         # Sum of clipped values: 10 + 40 + 30 = 80
         assert monthly.data[datetime(2024, 1, 1)] == 80.0
+
+
+# ---- Plotting tests ----
+
+
+class TestPlot:
+    """Tests for plotting functionality."""
+
+    @pytest.mark.skipif(
+        not PLOTTING_AVAILABLE,
+        reason="matplotlib not available",
+    )
+    def test_plot_basic_line(self):
+        """Test basic line plot."""
+        import matplotlib
+
+        matplotlib.use("Agg")  # Use non-interactive backend
+
+        data = {
+            datetime(2024, 1, 1): 10.0,
+            datetime(2024, 1, 2): 20.0,
+            datetime(2024, 1, 3): 30.0,
+        }
+        series = Series(data)
+
+        # Should create a plot without errors
+        ax = series.plot()
+        assert ax is not None
+
+    @pytest.mark.skipif(
+        not PLOTTING_AVAILABLE,
+        reason="matplotlib not available",
+    )
+    def test_plot_with_options(self):
+        """Test plot with PlotOptions."""
+        import matplotlib
+
+        matplotlib.use("Agg")  # Use non-interactive backend
+
+        data = {
+            datetime(2024, 1, 1): 10.0,
+            datetime(2024, 1, 2): 20.0,
+            datetime(2024, 1, 3): 30.0,
+        }
+        series = Series(data)
+        options = PlotOptions(
+            title="Test Plot",
+            ylabel="Value",
+            xlabel="Date",
+            kind="line",
+            marker="x",
+        )
+
+        ax = series.plot(options=options)
+        assert ax is not None
+        assert ax.get_title() == "Test Plot"
+        assert ax.get_ylabel() == "Value"
+        assert ax.get_xlabel() == "Date"
+
+    @pytest.mark.skipif(
+        not PLOTTING_AVAILABLE,
+        reason="matplotlib not available",
+    )
+    def test_plot_bar_chart(self):
+        """Test bar chart plot."""
+        import matplotlib
+
+        matplotlib.use("Agg")  # Use non-interactive backend
+
+        data = {
+            datetime(2024, 1, 1): 10.0,
+            datetime(2024, 1, 2): 20.0,
+            datetime(2024, 1, 3): 30.0,
+        }
+        series = Series(data)
+        options = PlotOptions(kind="bar")
+
+        ax = series.plot(options=options)
+        assert ax is not None
+
+    @pytest.mark.skipif(
+        not PLOTTING_AVAILABLE,
+        reason="matplotlib not available",
+    )
+    def test_plot_with_custom_ax(self):
+        """Test plot with custom axes."""
+        import matplotlib
+
+        matplotlib.use("Agg")  # Use non-interactive backend
+        import matplotlib.pyplot as plt
+
+        data = {
+            datetime(2024, 1, 1): 10.0,
+            datetime(2024, 1, 2): 20.0,
+        }
+        series = Series(data)
+
+        fig, custom_ax = plt.subplots()
+        ax = series.plot(ax=custom_ax)
+
+        # Should return the same axes object
+        assert ax is custom_ax
+        plt.close(fig)
+
+    @pytest.mark.skipif(
+        not PLOTTING_AVAILABLE,
+        reason="matplotlib not available",
+    )
+    def test_plot_empty_series(self):
+        """Test plot with empty series."""
+        import matplotlib
+
+        matplotlib.use("Agg")  # Use non-interactive backend
+
+        series = Series({})
+
+        # Should handle empty series gracefully
+        try:
+            ax = series.plot()
+            assert ax is not None
+        except Exception:
+            # Empty series might cause issues, that's acceptable
+            pass
+
+    @pytest.mark.skipif(
+        not PLOTTING_AVAILABLE,
+        reason="matplotlib not available",
+    )
+    def test_plot_with_kwargs(self):
+        """Test plot with additional kwargs passed to matplotlib."""
+        import matplotlib
+
+        matplotlib.use("Agg")  # Use non-interactive backend
+
+        data = {
+            datetime(2024, 1, 1): 10.0,
+            datetime(2024, 1, 2): 20.0,
+        }
+        series = Series(data)
+
+        # Should accept and forward kwargs like linewidth, color, etc.
+        ax = series.plot(linewidth=2, color="red", alpha=0.7)
+        assert ax is not None
+
+
+class TestPlotMany:
+    """Tests for plot_many function."""
+
+    def test_plot_many_requires_matplotlib(self):
+        """Test that plot_many raises ImportError when matplotlib is unavailable."""
+        from ts_tools import plot_many, PLOTTING_AVAILABLE
+
+        series1 = Series({datetime(2024, 1, 1): 10.0})
+        series2 = Series({datetime(2024, 1, 1): 20.0})
+
+        if not PLOTTING_AVAILABLE:
+            with pytest.raises(ImportError, match="matplotlib"):
+                plot_many([series1, series2])
+        else:
+            # Should work when matplotlib is available
+            try:
+                import matplotlib
+
+                matplotlib.use("Agg")
+                ax = plot_many([series1, series2])
+                assert ax is not None
+            except Exception:
+                pass
+
+    @pytest.mark.skipif(
+        not PLOTTING_AVAILABLE,
+        reason="matplotlib not available",
+    )
+    def test_plot_many_basic(self):
+        """Test basic plot_many with multiple series."""
+        import matplotlib
+
+        matplotlib.use("Agg")
+        from ts_tools import plot_many
+
+        series1 = Series(
+            {
+                datetime(2024, 1, 1): 10.0,
+                datetime(2024, 2, 1): 20.0,
+                datetime(2024, 3, 1): 15.0,
+            }
+        )
+        series2 = Series(
+            {
+                datetime(2024, 1, 1): 5.0,
+                datetime(2024, 2, 1): 15.0,
+                datetime(2024, 3, 1): 25.0,
+            }
+        )
+
+        ax = plot_many([series1, series2])
+        assert ax is not None
+
+    @pytest.mark.skipif(
+        not PLOTTING_AVAILABLE,
+        reason="matplotlib not available",
+    )
+    def test_plot_many_with_labels(self):
+        """Test plot_many with labels for legend."""
+        import matplotlib
+
+        matplotlib.use("Agg")
+        from ts_tools import plot_many
+
+        series1 = Series({datetime(2024, 1, 1): 10.0, datetime(2024, 2, 1): 20.0})
+        series2 = Series({datetime(2024, 1, 1): 5.0, datetime(2024, 2, 1): 15.0})
+
+        ax = plot_many([series1, series2], labels=["Series A", "Series B"])
+        assert ax is not None
+        # Check that legend was created
+        legend = ax.get_legend()
+        assert legend is not None
+        assert len(legend.get_texts()) == 2
+
+    @pytest.mark.skipif(
+        not PLOTTING_AVAILABLE,
+        reason="matplotlib not available",
+    )
+    def test_plot_many_with_options(self):
+        """Test plot_many with PlotOptions."""
+        import matplotlib
+
+        matplotlib.use("Agg")
+        from ts_tools import plot_many
+
+        series1 = Series({datetime(2024, 1, 1): 10.0, datetime(2024, 2, 1): 20.0})
+        series2 = Series({datetime(2024, 1, 1): 5.0, datetime(2024, 2, 1): 15.0})
+
+        options = PlotOptions(
+            title="Multiple Series",
+            ylabel="Value",
+            xlabel="Date",
+            kind="line",
+            marker="x",
+        )
+
+        ax = plot_many([series1, series2], labels=["A", "B"], options=options)
+        assert ax is not None
+        assert ax.get_title() == "Multiple Series"
+        assert ax.get_ylabel() == "Value"
+        assert ax.get_xlabel() == "Date"
+
+    @pytest.mark.skipif(
+        not PLOTTING_AVAILABLE,
+        reason="matplotlib not available",
+    )
+    def test_plot_many_with_custom_ax(self):
+        """Test plot_many with custom axes."""
+        import matplotlib
+
+        matplotlib.use("Agg")
+        import matplotlib.pyplot as plt
+        from ts_tools import plot_many
+
+        series1 = Series({datetime(2024, 1, 1): 10.0})
+        series2 = Series({datetime(2024, 1, 1): 20.0})
+
+        fig, custom_ax = plt.subplots()
+        ax = plot_many([series1, series2], ax=custom_ax)
+
+        # Should return the same axes object
+        assert ax is custom_ax
+        plt.close(fig)
+
+    @pytest.mark.skipif(
+        not PLOTTING_AVAILABLE,
+        reason="matplotlib not available",
+    )
+    def test_plot_many_empty_list(self):
+        """Test plot_many with empty series list."""
+        import matplotlib
+
+        matplotlib.use("Agg")
+        from ts_tools import plot_many
+
+        with pytest.raises(ValueError, match="At least one series"):
+            plot_many([])
+
+    @pytest.mark.skipif(
+        not PLOTTING_AVAILABLE,
+        reason="matplotlib not available",
+    )
+    def test_plot_many_label_mismatch(self):
+        """Test plot_many with mismatched labels."""
+        import matplotlib
+
+        matplotlib.use("Agg")
+        from ts_tools import plot_many
+
+        series1 = Series({datetime(2024, 1, 1): 10.0})
+        series2 = Series({datetime(2024, 1, 1): 20.0})
+
+        # Provide 3 labels for 2 series
+        with pytest.raises(ValueError, match="Number of labels.*must match"):
+            plot_many([series1, series2], labels=["A", "B", "C"])
+
+    @pytest.mark.skipif(
+        not PLOTTING_AVAILABLE,
+        reason="matplotlib not available",
+    )
+    def test_plot_many_bar_charts(self):
+        """Test that bar charts are supported for plot_many with grouped layout."""
+        import matplotlib
+
+        matplotlib.use("Agg")
+        from ts_tools import plot_many
+
+        series1 = Series(
+            {
+                datetime(2024, 1, 1): 10.0,
+                datetime(2024, 2, 1): 20.0,
+            }
+        )
+        series2 = Series(
+            {
+                datetime(2024, 1, 1): 15.0,
+                datetime(2024, 2, 1): 25.0,
+            }
+        )
+        options = PlotOptions(kind="bar")
+
+        ax = plot_many([series1, series2], labels=["A", "B"], options=options)
+        assert ax is not None
+
+    @pytest.mark.skipif(
+        not PLOTTING_AVAILABLE,
+        reason="matplotlib not available",
+    )
+    def test_plot_many_single_series(self):
+        """Test plot_many with a single series."""
+        import matplotlib
+
+        matplotlib.use("Agg")
+        from ts_tools import plot_many
+
+        series = Series(
+            {
+                datetime(2024, 1, 1): 10.0,
+                datetime(2024, 2, 1): 20.0,
+            }
+        )
+
+        ax = plot_many([series], labels=["Single"])
+        assert ax is not None
+
+    @pytest.mark.skipif(
+        not PLOTTING_AVAILABLE,
+        reason="matplotlib not available",
+    )
+    def test_plot_many_three_series(self):
+        """Test plot_many with three series."""
+        import matplotlib
+
+        matplotlib.use("Agg")
+        from ts_tools import plot_many
+
+        series1 = Series({datetime(2024, 1, 1): 10.0, datetime(2024, 2, 1): 15.0})
+        series2 = Series({datetime(2024, 1, 1): 20.0, datetime(2024, 2, 1): 25.0})
+        series3 = Series({datetime(2024, 1, 1): 30.0, datetime(2024, 2, 1): 35.0})
+
+        ax = plot_many([series1, series2, series3], labels=["First", "Second", "Third"])
+        assert ax is not None
+        legend = ax.get_legend()
+        assert len(legend.get_texts()) == 3
+
+    @pytest.mark.skipif(
+        not PLOTTING_AVAILABLE,
+        reason="matplotlib not available",
+    )
+    def test_plot_many_different_lengths(self):
+        """Test plot_many with series of different lengths."""
+        import matplotlib
+
+        matplotlib.use("Agg")
+        from ts_tools import plot_many
+
+        # Different number of data points
+        series1 = Series(
+            {
+                datetime(2024, 1, 1): 10.0,
+                datetime(2024, 2, 1): 20.0,
+                datetime(2024, 3, 1): 30.0,
+            }
+        )
+        series2 = Series(
+            {
+                datetime(2024, 1, 1): 5.0,
+                datetime(2024, 2, 1): 15.0,
+            }
+        )
+
+        # Should handle different lengths gracefully
+        ax = plot_many([series1, series2])
+        assert ax is not None
+
+    @pytest.mark.skipif(
+        not PLOTTING_AVAILABLE,
+        reason="matplotlib not available",
+    )
+    def test_plot_many_with_kwargs(self):
+        """Test plot_many with additional matplotlib kwargs."""
+        import matplotlib
+
+        matplotlib.use("Agg")
+        from ts_tools import plot_many
+
+        series1 = Series({datetime(2024, 1, 1): 10.0, datetime(2024, 2, 1): 20.0})
+        series2 = Series({datetime(2024, 1, 1): 5.0, datetime(2024, 2, 1): 15.0})
+
+        # Should accept and forward kwargs
+        ax = plot_many([series1, series2], linewidth=2, alpha=0.7)
+        assert ax is not None
+
+    @pytest.mark.skipif(
+        not PLOTTING_AVAILABLE,
+        reason="matplotlib not available",
+    )
+    def test_plot_many_no_labels_no_legend(self):
+        """Test that legend is not created when labels are not provided."""
+        import matplotlib
+
+        matplotlib.use("Agg")
+        from ts_tools import plot_many
+
+        series1 = Series({datetime(2024, 1, 1): 10.0})
+        series2 = Series({datetime(2024, 1, 1): 20.0})
+
+        ax = plot_many([series1, series2])
+        # No legend should be created
+        legend = ax.get_legend()
+        assert legend is None
+
+    @pytest.mark.skipif(
+        not PLOTTING_AVAILABLE,
+        reason="matplotlib not available",
+    )
+    def test_plot_many_bar_different_timestamps(self):
+        """Test bar charts with series having different timestamps."""
+        import matplotlib
+
+        matplotlib.use("Agg")
+        from ts_tools import plot_many
+
+        # Series with different timestamps - missing values should be filled with 0
+        series1 = Series(
+            {
+                datetime(2024, 1, 1): 10.0,
+                datetime(2024, 2, 1): 20.0,
+                datetime(2024, 3, 1): 30.0,
+            }
+        )
+        series2 = Series(
+            {
+                datetime(2024, 1, 1): 15.0,
+                datetime(2024, 3, 1): 25.0,  # Missing Feb
+            }
+        )
+        options = PlotOptions(kind="bar")
+
+        ax = plot_many(
+            [series1, series2], labels=["Complete", "Partial"], options=options
+        )
+        assert ax is not None

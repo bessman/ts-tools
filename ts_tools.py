@@ -24,7 +24,6 @@ from typing import (
     Iterable,
     Literal,
     Mapping,
-    MutableMapping,
     Optional,
     Sequence,
 )
@@ -34,7 +33,6 @@ import zoneinfo
 from zoneinfo import ZoneInfo
 
 try:
-    import matplotlib.pyplot as plt
     from matplotlib.axes import Axes
 except ImportError:
     PLOTTING_AVAILABLE = False
@@ -52,13 +50,9 @@ else:
 
 Timestamp = datetime
 TimeSeriesDict = Mapping[Timestamp, float]
-MutableTimeSeriesDict = MutableMapping[Timestamp, float]
 
-Rule = Literal["Y", "M", "W"]  # Year, Month, Week
+Rule = Literal["Y", "M", "W", "D"]  # Year, Month, Week, Day
 FillMode = Literal["none", "ffill"] | float | int
-
-AlignMode = Literal["exact", "nearest", "backfill", "ffill"]
-LagSpec = int | str  # int = periods; str = calendar/relative e.g. "7D", "1M", "1Y"
 
 # ---- Enums / configuration ----
 
@@ -528,19 +522,216 @@ class Series:
         -------
         matplotlib.axes.Axes
         """
-        raise NotImplementedError
+        if not PLOTTING_AVAILABLE:
+            raise ImportError(
+                "Plotting requires matplotlib. Install it with: pip install matplotlib"
+            )
 
-    def plot_cumsum(
-        self, *, ax: Axes | None = None, start: float = 0.0, **kwargs: Any
-    ) -> Axes:
-        """Plot cumulative sum of the series."""
-        raise NotImplementedError
+        import matplotlib.pyplot as plt
 
-    def plot_diff(
-        self, *, ax: Axes | None = None, periods: int = 1, **kwargs: Any
+        # Create axes if not provided
+        if ax is None:
+            _, ax = plt.subplots()
+
+        # Use default options if not provided
+        if options is None:
+            options = PlotOptions()
+
+        # Get data
+        x = self.index
+        y = self.values
+
+        # Plot based on kind
+        if options.kind == "line":
+            ax.plot(x, y, marker=options.marker, **kwargs)
+        elif options.kind == "bar":
+            ax.bar(x, y, **kwargs)
+        else:
+            raise ValueError(f"Unsupported plot kind: {options.kind}")
+
+        # Apply options
+        if options.title is not None:
+            ax.set_title(options.title)
+        if options.ylabel is not None:
+            ax.set_ylabel(options.ylabel)
+        if options.xlabel is not None:
+            ax.set_xlabel(options.xlabel)
+
+        return ax
+
+    def plot_buckets(
+        self,
+        rules: Sequence[Rule],
+        *,
+        agg: Agg = Agg.SUM,
+        ax: Axes | None = None,
+        options: Optional[PlotOptions] = None,
+        labels: Optional[Sequence[str]] = None,
+        **kwargs: Any,
     ) -> Axes:
-        """Plot first differences of the series (periods-based)."""
-        raise NotImplementedError
+        """
+        Plot the series resampled at multiple time granularities as overlapping bars.
+
+        Each rule produces a separate resampled series displayed as bars with widths
+        matching the actual time period (1 day, 7 days, variable months/years).
+        Bars overlap with transparency and z-ordering for visual clarity.
+
+        Parameters
+        ----------
+        rules:
+            Sequence of resampling rules ("Y", "M", "W", "D").
+        agg:
+            Aggregation function to apply when resampling.
+        ax:
+            Existing matplotlib Axes to draw into. If None, create a new figure/axes.
+        options:
+            High-level plot options (title, labels). The 'kind' field is ignored
+            (always creates bar charts).
+        labels:
+            Optional labels for each resampled series (same length as `rules`).
+            If None, automatic labels like "Daily (D)" are generated.
+        **kwargs:
+            Forwarded to matplotlib bar() calls. Useful for controlling appearance
+            (e.g., alpha, edgecolor). Note: automatic alpha and zorder are applied
+            per rule unless overridden.
+
+        Returns
+        -------
+        matplotlib.axes.Axes
+        """
+        if not PLOTTING_AVAILABLE:
+            raise ImportError(
+                "Plotting requires matplotlib. Install it with: pip install matplotlib"
+            )
+
+        import matplotlib.pyplot as plt
+        from matplotlib.dates import date2num
+
+        # Validate inputs
+        if not rules:
+            raise ValueError("At least one rule is required")
+
+        if labels is not None and len(labels) != len(rules):
+            raise ValueError(
+                f"Number of labels ({len(labels)}) must match number of rules ({len(rules)})"
+            )
+
+        # Create axes if not provided
+        if ax is None:
+            _, ax = plt.subplots()
+
+        # Use default options if not provided
+        if options is None:
+            options = PlotOptions()
+
+        # Generate automatic labels if not provided
+        if labels is None:
+            rule_names = {
+                "Y": "Yearly",
+                "M": "Monthly",
+                "W": "Weekly",
+                "D": "Daily",
+            }
+            labels = [f"{rule_names.get(rule, rule)} ({rule})" for rule in rules]
+
+        # Define rule ordering (coarsest to finest) and default styling
+        rule_order = {"Y": 0, "M": 1, "W": 2, "D": 3}
+        rule_alpha = {"Y": 0.4, "M": 0.5, "W": 0.7, "D": 0.8}
+
+        # Sort rules by coarseness (widest bars first) with original indices
+        rules_with_indices = sorted(
+            enumerate(rules),
+            key=lambda x: rule_order.get(x[1], 999)
+        )
+
+        # Resample and plot each rule
+        for plot_index, (original_index, rule) in enumerate(rules_with_indices):
+            # Resample series for this rule
+            resampled = self.resample(rule, agg=agg)
+
+            # Skip if no data
+            if len(resampled) == 0:
+                continue
+
+            # Get timestamps and values
+            timestamps = resampled.index
+            values = resampled.values
+
+            # Convert timestamps to matplotlib date numbers
+            x_positions = date2num(timestamps)
+
+            # Calculate bar widths for this rule
+            if rule == "D":
+                # Fixed width: 1 day
+                widths = [1.0] * len(timestamps)
+            elif rule == "W":
+                # Fixed width: 7 days
+                widths = [7.0] * len(timestamps)
+            elif rule in ("M", "Y"):
+                # Variable width: calculate actual duration of each bucket
+                widths = []
+                for i, ts in enumerate(timestamps):
+                    # Calculate next bucket boundary
+                    if rule == "M":
+                        # Next month
+                        if ts.month == 12:
+                            next_ts = datetime(ts.year + 1, 1, 1, tzinfo=ts.tzinfo)
+                        else:
+                            next_ts = datetime(ts.year, ts.month + 1, 1, tzinfo=ts.tzinfo)
+                    else:  # rule == "Y"
+                        # Next year
+                        next_ts = datetime(ts.year + 1, 1, 1, tzinfo=ts.tzinfo)
+
+                    # Width is the duration in days
+                    duration = (next_ts - ts).days
+                    widths.append(float(duration))
+            else:
+                # Fallback for unknown rules
+                widths = [1.0] * len(timestamps)
+
+            # Prepare kwargs for this series
+            bar_kwargs = kwargs.copy()
+
+            # Apply automatic alpha if not specified
+            if "alpha" not in bar_kwargs:
+                bar_kwargs["alpha"] = rule_alpha.get(rule, 0.6)
+
+            # Apply automatic zorder (finer granularity on top)
+            if "zorder" not in bar_kwargs:
+                bar_kwargs["zorder"] = plot_index + 1
+
+            # Add edge colors for clarity if not specified
+            if "edgecolor" not in bar_kwargs:
+                bar_kwargs["edgecolor"] = "black"
+            if "linewidth" not in bar_kwargs:
+                bar_kwargs["linewidth"] = 0.5
+
+            # Plot bars with appropriate label
+            # Use align='edge' so bars start at x_positions instead of being centered
+            ax.bar(
+                x_positions,
+                values,
+                width=widths,
+                align='edge',
+                label=labels[original_index],
+                **bar_kwargs
+            )
+
+        # Apply options
+        if options.title is not None:
+            ax.set_title(options.title)
+        if options.ylabel is not None:
+            ax.set_ylabel(options.ylabel)
+        if options.xlabel is not None:
+            ax.set_xlabel(options.xlabel)
+
+        # Add legend
+        ax.legend()
+
+        # Format x-axis as dates
+        ax.xaxis_date()
+
+        return ax
 
     # ---- repr ----
 
@@ -600,8 +791,9 @@ def plot_many(
     ax:
         Existing Axes or None to create a new one.
     options:
-        Shared plot options (title/labels/kind). For kind="bar", implementation should
-        define layout (grouped bars, stacked, etc.) or reject unsupported combinations.
+        Shared plot options (title/labels/kind). For kind="bar", creates grouped
+        bar charts with series displayed side-by-side. Missing timestamps are
+        filled with 0.
     **kwargs:
         Forwarded to underlying plot calls.
 
@@ -609,4 +801,86 @@ def plot_many(
     -------
     matplotlib.axes.Axes
     """
-    raise NotImplementedError
+    if not PLOTTING_AVAILABLE:
+        raise ImportError(
+            "Plotting requires matplotlib. Install it with: pip install matplotlib"
+        )
+
+    import matplotlib.pyplot as plt
+
+    # Validate inputs
+    if not series:
+        raise ValueError("At least one series is required")
+
+    if labels is not None and len(labels) != len(series):
+        raise ValueError(
+            f"Number of labels ({len(labels)}) must match number of series ({len(series)})"
+        )
+
+    # Create axes if not provided
+    if ax is None:
+        _, ax = plt.subplots()
+
+    # Use default options if not provided
+    if options is None:
+        options = PlotOptions()
+
+    # Plot each series
+    if options.kind == "line":
+        # Line plots: straightforward, just plot each series
+        for i, s in enumerate(series):
+            x = s.index
+            y = s.values
+            label = labels[i] if labels is not None else None
+            ax.plot(x, y, marker=options.marker, label=label, **kwargs)
+    
+    elif options.kind == "bar":
+        # Bar plots: create grouped bars
+        import numpy as np
+        from matplotlib.dates import date2num
+        
+        # Collect all unique timestamps across all series
+        all_timestamps = sorted(set(ts for s in series for ts in s.index))
+        n_series = len(series)
+        
+        # Convert timestamps to matplotlib date numbers for positioning
+        x_base = date2num(all_timestamps)
+        
+        # Calculate bar width in date units
+        if len(all_timestamps) > 1:
+            # Use the minimum gap between timestamps as reference
+            gaps = [x_base[i+1] - x_base[i] for i in range(len(x_base)-1)]
+            min_gap = min(gaps)
+            bar_width = min_gap * 0.8 / n_series
+        else:
+            # Single timestamp - use arbitrary width
+            bar_width = 0.8 / n_series
+        
+        for i, s in enumerate(series):
+            # Map series data to all timestamps (missing values become 0)
+            data_dict = s.data
+            y = [data_dict.get(ts, 0.0) for ts in all_timestamps]
+            
+            # Calculate x positions for this series (offset from base position)
+            x_offset = (i - n_series / 2 + 0.5) * bar_width
+            x_positions = x_base + x_offset
+            
+            label = labels[i] if labels is not None else None
+            ax.bar(x_positions, y, bar_width, label=label, **kwargs)
+        
+    else:
+        raise ValueError(f"Unsupported plot kind: {options.kind}")
+
+    # Apply shared options
+    if options.title is not None:
+        ax.set_title(options.title)
+    if options.ylabel is not None:
+        ax.set_ylabel(options.ylabel)
+    if options.xlabel is not None:
+        ax.set_xlabel(options.xlabel)
+
+    # Add legend if labels were provided
+    if labels is not None:
+        ax.legend()
+
+    return ax
