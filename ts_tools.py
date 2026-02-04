@@ -184,10 +184,6 @@ class Series:
 
     # ---- selection / cleaning ----
 
-    def sort(self) -> Series:
-        """Return a new series with timestamps sorted chronologically."""
-        raise NotImplementedError
-
     def filter(
         self, *, start: Optional[Timestamp] = None, end: Optional[Timestamp] = None
     ) -> Series:
@@ -201,13 +197,39 @@ class Series:
         end:
             Keep timestamps <= end.
         """
-        raise NotImplementedError
+        filtered_data: dict[Timestamp, float] = {}
+
+        for ts, value in self._sorted_items:
+            # Check start bound
+            if start is not None and ts < start:
+                continue
+            # Check end bound
+            if end is not None and ts > end:
+                continue
+            filtered_data[ts] = value
+
+        return Series(filtered_data, tz=self._tz)
 
     def clip(
         self, *, min: Optional[float] = None, max: Optional[float] = None
     ) -> Series:
         """Clip values to [min, max], where either bound can be None."""
-        raise NotImplementedError
+        clipped_data: dict[Timestamp, float] = {}
+
+        for ts, value in self._sorted_items:
+            clipped_value = value
+
+            # Apply min bound
+            if min is not None and clipped_value < min:
+                clipped_value = min
+
+            # Apply max bound
+            if max is not None and clipped_value > max:
+                clipped_value = max
+
+            clipped_data[ts] = clipped_value
+
+        return Series(clipped_data, tz=self._tz)
 
     # ---- resampling / bucketing ----
 
