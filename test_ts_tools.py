@@ -4,13 +4,27 @@ Tests for ts_tools module.
 
 import pytest
 from datetime import datetime
-from zoneinfo import ZoneInfo
 
 from ts_tools import (
     Series,
     Agg,
     WeekAnchor,
     PlotOptions,
+)
+
+# Check if IANA timezone database is available
+try:
+    from zoneinfo import ZoneInfo
+
+    ZoneInfo("UTC")  # Test if we can actually use it
+    HAS_TIMEZONE_DB = True
+except (ImportError, Exception):
+    HAS_TIMEZONE_DB = False
+    ZoneInfo = None
+
+# Skip marker for tests requiring timezone database
+requires_timezone_db = pytest.mark.skipif(
+    not HAS_TIMEZONE_DB, reason="IANA timezone database not available"
 )
 
 
@@ -79,6 +93,7 @@ class TestSeriesInit:
         for ts in series.index:
             assert ts.tzinfo is None
 
+    @requires_timezone_db
     def test_init_naive_with_tz(self, naive_data):
         """Test initialization with naive datetimes and timezone (localization)."""
         series = Series(naive_data, tz="Europe/Stockholm")
@@ -87,6 +102,7 @@ class TestSeriesInit:
         for ts in series.index:
             assert ts.tzinfo == ZoneInfo("Europe/Stockholm")
 
+    @requires_timezone_db
     def test_init_aware_no_tz(self, aware_data_utc):
         """Test initialization with aware datetimes and no timezone."""
         series = Series(aware_data_utc)
@@ -96,6 +112,7 @@ class TestSeriesInit:
         for ts in series.index:
             assert ts.tzinfo == ZoneInfo("UTC")
 
+    @requires_timezone_db
     def test_init_aware_with_tz(self, aware_data_utc):
         """Test initialization with aware datetimes and timezone (conversion)."""
         series = Series(aware_data_utc, tz="Europe/Stockholm")
@@ -104,6 +121,7 @@ class TestSeriesInit:
         for ts in series.index:
             assert ts.tzinfo == ZoneInfo("Europe/Stockholm")
 
+    @requires_timezone_db
     def test_init_mixed_timezones(self, aware_data_mixed):
         """Test initialization with mixed timezone data, normalized to target tz."""
         series = Series(aware_data_mixed, tz="UTC")
@@ -142,6 +160,7 @@ class TestSeriesInit:
 class TestSeriesAccessors:
     """Tests for Series accessor properties and methods."""
 
+    @requires_timezone_db
     def test_tz_property(self, naive_data):
         """Test tz property."""
         series_no_tz = Series(naive_data)
@@ -301,6 +320,7 @@ class TestResample:
         assert monthly_first.data[datetime(2024, 1, 1)] == 10.0
         assert monthly_last.data[datetime(2024, 1, 1)] == 30.0
 
+    @requires_timezone_db
     def test_resample_with_timezone(self):
         """Test resampling with timezone-aware data."""
         stockholm = ZoneInfo("Europe/Stockholm")

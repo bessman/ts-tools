@@ -11,6 +11,8 @@ Design goals
 - Deterministic time handling: sorting, timezone normalization options.
 """
 
+from __future__ import annotations
+
 __version__ = "0.1.0"
 
 from dataclasses import dataclass
@@ -25,6 +27,8 @@ from typing import (
     Optional,
     Sequence,
 )
+from warnings import warn
+import zoneinfo
 from zoneinfo import ZoneInfo
 
 try:
@@ -34,6 +38,13 @@ except ImportError:
     PLOTTING_AVAILABLE = False
 else:
     PLOTTING_AVAILABLE = True
+
+try:
+    ZoneInfo("UTC")
+except zoneinfo.ZoneInfoNotFoundError:
+    IANA_TIMEZONE_SUPPORT = False
+else:
+    IANA_TIMEZONE_SUPPORT = True
 
 # ---- Public type aliases ----
 
@@ -119,13 +130,20 @@ class Series:
             IANA timezone name (e.g. "Europe/Stockholm") or None.
             If provided, timestamps are normalized as described in the class docstring.
         """
-        self._tz = tz
+        if tz is not None and not IANA_TIMEZONE_SUPPORT:
+            warn(
+                "IANA timezone support is not available in this Python environment. "
+                "Timezone normalization will be skipped.",
+                RuntimeWarning,
+            )
+
+        self._tz = tz if IANA_TIMEZONE_SUPPORT else None
         self._data: dict[Timestamp, float] = {}
 
         # Normalize timestamps and populate internal data
         for ts, value in data.items():
-            if tz is not None:
-                zone = ZoneInfo(tz)
+            if self._tz is not None:
+                zone = ZoneInfo(self._tz)
                 if ts.tzinfo is None:
                     # Naive timestamp: interpret as being in tz (localize)
                     normalized_ts = ts.replace(tzinfo=zone)
