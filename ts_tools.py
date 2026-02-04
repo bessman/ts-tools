@@ -418,9 +418,7 @@ class Series:
 
     # ---- transforms: cumsum / diff ----
 
-    def cumsum(
-        self, *, start: float = 0.0, sort: bool = True, by: Optional[Rule] = None
-    ) -> Series:
+    def cumsum(self, *, start: float = 0.0, by: Optional[Rule] = None) -> Series:
         """
         Cumulative sum over time.
 
@@ -428,8 +426,6 @@ class Series:
         ----------
         start:
             Initial offset added before the first element.
-        sort:
-            If True, operate in chronological order (recommended).
         by:
             If provided ("Y"/"M"/"W"/"D"), reset the cumulative sum at each bucket boundary.
 
@@ -438,7 +434,37 @@ class Series:
         Series:
             Same timestamps as input, values replaced by cumulative sums.
         """
-        raise NotImplementedError
+        if len(self) == 0:
+            return Series({}, tz=self._tz)
+
+        items = list(self._data.items())
+        result: dict[Timestamp, float] = {}
+
+        if by is None:
+            # Simple cumulative sum across entire series
+            cumulative = start
+            for ts, value in items:
+                cumulative += value
+                result[ts] = cumulative
+        else:
+            # Cumulative sum with bucket-based resets
+            cumulative = start
+            current_bucket = None
+
+            for ts, value in items:
+                bucket_key = self._get_bucket_key(ts, by)
+
+                # Reset cumulative sum if we've moved to a new bucket
+                if current_bucket is None:
+                    current_bucket = bucket_key
+                elif bucket_key != current_bucket:
+                    cumulative = start
+                    current_bucket = bucket_key
+
+                cumulative += value
+                result[ts] = cumulative
+
+        return Series(result, tz=self._tz)
 
     def diff(
         self,
@@ -447,7 +473,6 @@ class Series:
         lag: Optional[LagSpec] = None,
         align: AlignMode = "exact",
         tolerance: Optional[str] = None,
-        sort: bool = True,
     ) -> Series:
         """
         Differences over time: value[t] - value[t-lag].
