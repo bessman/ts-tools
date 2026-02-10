@@ -19,6 +19,7 @@ from collections import defaultdict
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from enum import Enum
+import json
 from typing import (
     Any,
     Iterable,
@@ -26,6 +27,7 @@ from typing import (
     Mapping,
     Optional,
     Sequence,
+    TextIO,
 )
 from statistics import median
 from warnings import warn
@@ -53,6 +55,7 @@ TimeSeriesDict = Mapping[Timestamp, float]
 
 Rule = Literal["Y", "M", "W", "D"]  # Year, Month, Week, Day
 FillMode = Literal["none", "ffill"] | float | int
+DuplicateMode = Literal["sum", "first", "last", "error"]
 
 # ---- Enums / configuration ----
 
@@ -140,8 +143,158 @@ class Series:
                 normalized_ts = ts
             self._data[normalized_ts] = float(value)
 
-        # Sort by timestamp
-        self._sorted_items = sorted(self._data.items(), key=lambda x: x[0])
+        # Check that timestamps are not mixed (all naive or all aware)
+        if self._data:
+            timestamps = list(self._data.keys())
+            first_is_aware = timestamps[0].tzinfo is not None
+            for ts in timestamps[1:]:
+                ts_is_aware = ts.tzinfo is not None
+                if ts_is_aware != first_is_aware:
+                    raise ValueError(
+                        "Cannot mix naive and aware datetimes. "
+                        "All timestamps must be either timezone-naive or timezone-aware. "
+                        "Consider passing a 'tz' parameter to normalize all timestamps."
+                    )
+
+        # Precompute sorted items for efficient access in chronological order
+        self._sorted_items = sorted(self._data.items())
+
+    @classmethod
+    def from_json(
+        cls,
+        data: str | TextIO,
+        *,
+        tz: Optional[str] = None,
+        on_duplicate: DuplicateMode = "sum",
+    ) -> Series:
+        """
+        Load time series from JSON data.
+
+        Expects JSON to be an array of objects with "timestamp" and "value" fields:
+        [
+            {"timestamp": "2025-12-19T06:07:11Z", "value": 5},
+            {"timestamp": "2026-01-13T14:01:10Z", "value": 10}
+        ]
+
+        Parameters
+        ----------
+        data:
+            JSON string or file-like object containing the time series data.
+        tz:
+            IANA timezone name (e.g. "Europe/Stockholm") or None.
+            Applied to timestamps as described in Series.__init__.
+        on_duplicate:
+            How to handle duplicate timestamps:
+            - "sum": Add values together (default, useful for additive metrics).
+            - "first": Keep the first occurrence.
+            - "last": Keep the last occurrence.
+            - "error": Raise ValueError if duplicates are found.
+
+        Returns
+        -------
+        Series:
+            A new Series object with the loaded data.
+
+        Raises
+        ------
+        ValueError:
+            If JSON structure is invalid, required fields are missing,
+            or duplicates are found when on_duplicate="error".
+        TypeError:
+            If value types are invalid.
+
+        Examples
+        --------
+        From JSON string:
+        >>> json_str = '[{"timestamp": "2025-12-19T06:07:11Z", "value": 5}]'
+        >>> series = Series.from_json(json_str, tz="UTC")
+
+        From file:
+        >>> with open("data.json") as f:
+        ...     series = Series.from_json(f, tz="UTC")
+
+        Handle duplicates by summing:
+        >>> json_str = '''[
+        ...     {"timestamp": "2025-12-19T06:07:11Z", "value": 5},
+        ...     {"timestamp": "2025-12-19T06:07:11Z", "value": 3}
+        ... ]'''
+        >>> series = Series.from_json(json_str, on_duplicate="sum")
+        >>> # Timestamp will have value 8
+        """
+        # Parse JSON based on input type
+        if isinstance(data, str):
+            parsed = json.loads(data)
+        else:
+            # Assume file-like object (TextIO)
+            parsed = json.load(data)
+
+        # Validate structure
+        if not isinstance(parsed, list):
+            raise ValueError(f"Expected JSON array, got {type(parsed).__name__}")
+
+        # Parse entries and handle duplicates
+        ts_dict: dict[Timestamp, float] = {}
+
+        for i, entry in enumerate(parsed):
+            # Validate entry structure
+            if not isinstance(entry, dict):
+                raise ValueError(
+                    f"Entry {i}: expected object, got {type(entry).__name__}"
+                )
+
+            # Extract required fields
+            if "timestamp" not in entry:
+                raise ValueError(f"Entry {i}: missing required field 'timestamp'")
+            if "value" not in entry:
+                raise ValueError(f"Entry {i}: missing required field 'value'")
+
+            timestamp_str = entry["timestamp"]
+            value_raw = entry["value"]
+
+            # Parse timestamp
+            if not isinstance(timestamp_str, str):
+                raise ValueError(
+                    f"Entry {i}: 'timestamp' must be a string, got {type(timestamp_str).__name__}"
+                )
+
+            try:
+                # Handle "Z" suffix for UTC (not supported by fromisoformat in some Python versions)
+                if timestamp_str.endswith("Z"):
+                    timestamp_str = timestamp_str[:-1] + "+00:00"
+                ts = datetime.fromisoformat(timestamp_str)
+            except ValueError as e:
+                raise ValueError(
+                    f"Entry {i}: invalid timestamp format '{entry['timestamp']}': {e}"
+                ) from e
+
+            # Parse value
+            try:
+                value = float(value_raw)
+            except (ValueError, TypeError) as e:
+                raise TypeError(
+                    f"Entry {i}: 'value' must be numeric, got {type(value_raw).__name__}"
+                ) from e
+
+            # Handle duplicates
+            if ts in ts_dict:
+                if on_duplicate == "sum":
+                    ts_dict[ts] += value
+                elif on_duplicate == "first":
+                    # Keep existing value (do nothing)
+                    pass
+                elif on_duplicate == "last":
+                    ts_dict[ts] = value
+                elif on_duplicate == "error":
+                    raise ValueError(
+                        f"Entry {i}: duplicate timestamp '{entry['timestamp']}' found. "
+                        f"Use on_duplicate='sum', 'first', or 'last' to handle duplicates."
+                    )
+                else:
+                    raise ValueError(f"Invalid on_duplicate mode: {on_duplicate}")
+            else:
+                ts_dict[ts] = value
+
+        return cls(ts_dict, tz=tz)
 
     # ---- basic accessors ----
 
@@ -640,8 +793,7 @@ class Series:
 
         # Sort rules by coarseness (widest bars first) with original indices
         rules_with_indices = sorted(
-            enumerate(rules),
-            key=lambda x: rule_order.get(x[1], 999)
+            enumerate(rules), key=lambda x: rule_order.get(x[1], 999)
         )
 
         # Resample and plot each rule
@@ -677,7 +829,9 @@ class Series:
                         if ts.month == 12:
                             next_ts = datetime(ts.year + 1, 1, 1, tzinfo=ts.tzinfo)
                         else:
-                            next_ts = datetime(ts.year, ts.month + 1, 1, tzinfo=ts.tzinfo)
+                            next_ts = datetime(
+                                ts.year, ts.month + 1, 1, tzinfo=ts.tzinfo
+                            )
                     else:  # rule == "Y"
                         # Next year
                         next_ts = datetime(ts.year + 1, 1, 1, tzinfo=ts.tzinfo)
@@ -712,9 +866,9 @@ class Series:
                 x_positions,
                 values,
                 width=widths,
-                align='edge',
+                align="edge",
                 label=labels[original_index],
-                **bar_kwargs
+                **bar_kwargs,
             )
 
         # Apply options
@@ -833,41 +987,41 @@ def plot_many(
             y = s.values
             label = labels[i] if labels is not None else None
             ax.plot(x, y, marker=options.marker, label=label, **kwargs)
-    
+
     elif options.kind == "bar":
         # Bar plots: create grouped bars
         import numpy as np
         from matplotlib.dates import date2num
-        
+
         # Collect all unique timestamps across all series
         all_timestamps = sorted(set(ts for s in series for ts in s.index))
         n_series = len(series)
-        
+
         # Convert timestamps to matplotlib date numbers for positioning
         x_base = date2num(all_timestamps)
-        
+
         # Calculate bar width in date units
         if len(all_timestamps) > 1:
             # Use the minimum gap between timestamps as reference
-            gaps = [x_base[i+1] - x_base[i] for i in range(len(x_base)-1)]
+            gaps = [x_base[i + 1] - x_base[i] for i in range(len(x_base) - 1)]
             min_gap = min(gaps)
             bar_width = min_gap * 0.8 / n_series
         else:
             # Single timestamp - use arbitrary width
             bar_width = 0.8 / n_series
-        
+
         for i, s in enumerate(series):
             # Map series data to all timestamps (missing values become 0)
             data_dict = s.data
             y = [data_dict.get(ts, 0.0) for ts in all_timestamps]
-            
+
             # Calculate x positions for this series (offset from base position)
             x_offset = (i - n_series / 2 + 0.5) * bar_width
             x_positions = x_base + x_offset
-            
+
             label = labels[i] if labels is not None else None
             ax.bar(x_positions, y, bar_width, label=label, **kwargs)
-        
+
     else:
         raise ValueError(f"Unsupported plot kind: {options.kind}")
 
