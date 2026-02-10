@@ -1351,6 +1351,518 @@ class TestDiff:
         assert diff.values == expected_values
 
 
+# ---- Streaks and Gaps tests ----
+
+
+class TestStreaksAndGaps:
+    """Tests for Series.streaks() and Series.gaps() methods."""
+
+    def test_streaks_basic_weekly(self):
+        """Test basic streak calculation with weekly data."""
+        # Monday in weeks 1, 2, 3, Sunday in week 4, then gap, then Tuesday in week 6
+        data = {
+            datetime(2024, 1, 1): 10.0,  # Monday, Week 1
+            datetime(2024, 1, 8): 20.0,  # Monday, Week 2
+            datetime(2024, 1, 15): 30.0,  # Monday, Week 3
+            datetime(2024, 1, 28): 40.0,  # Sunday, Week 4
+            # Gap in week 5
+            datetime(2024, 2, 6): 50.0,  # Tuesday, Week 6
+        }
+        series = Series(data)
+        streaks = series.streaks("W")
+
+        # First streak: Monday week 1 to Sunday week 4 = 27 days
+        # Second streak: Tuesday week 6 only = 0 days
+        from datetime import timedelta
+
+        assert len(streaks) == 2
+        assert streaks[0] == timedelta(days=27)  # Jan 1 to Jan 28
+        assert streaks[1] == timedelta(days=0)  # Feb 6 to Feb 6
+
+    def test_gaps_basic_weekly(self):
+        """Test basic gap calculation with weekly data."""
+        # Monday in weeks 1, 2, 3, Sunday in week 4, then gap, then Tuesday in week 6
+        data = {
+            datetime(2024, 1, 1): 10.0,  # Monday, Week 1
+            datetime(2024, 1, 8): 20.0,  # Monday, Week 2
+            datetime(2024, 1, 15): 30.0,  # Monday, Week 3
+            datetime(2024, 1, 28): 40.0,  # Sunday, Week 4
+            # Gap in week 5
+            datetime(2024, 2, 6): 50.0,  # Tuesday, Week 6
+        }
+        series = Series(data)
+        gaps = series.gaps("W")
+
+        # Gap: Sunday week 4 to Tuesday week 6 = 9 days
+        from datetime import timedelta
+
+        assert len(gaps) == 1
+        assert gaps[0] == timedelta(days=9)  # Jan 28 to Feb 6
+
+    def test_streaks_no_gaps(self):
+        """Test streaks when there are no gaps (single streak)."""
+        data = {
+            datetime(2024, 1, 1): 10.0,  # Monday, Week 1
+            datetime(2024, 1, 8): 20.0,  # Monday, Week 2
+            datetime(2024, 1, 15): 30.0,  # Monday, Week 3
+        }
+        series = Series(data)
+        streaks = series.streaks("W")
+
+        # Single streak from week 1 to week 3
+        from datetime import timedelta
+
+        assert len(streaks) == 1
+        assert streaks[0] == timedelta(days=14)  # Jan 1 to Jan 15
+
+    def test_gaps_no_gaps(self):
+        """Test gaps when there are no gaps."""
+        data = {
+            datetime(2024, 1, 1): 10.0,  # Monday, Week 1
+            datetime(2024, 1, 8): 20.0,  # Monday, Week 2
+            datetime(2024, 1, 15): 30.0,  # Monday, Week 3
+        }
+        series = Series(data)
+        gaps = series.gaps("W")
+
+        # No gaps
+        assert len(gaps) == 0
+        assert gaps == tuple()
+
+    def test_streaks_empty_series(self):
+        """Test streaks on empty series."""
+        series = Series({})
+        streaks = series.streaks("W")
+
+        assert len(streaks) == 0
+        assert streaks == tuple()
+
+    def test_gaps_empty_series(self):
+        """Test gaps on empty series."""
+        series = Series({})
+        gaps = series.gaps("W")
+
+        assert len(gaps) == 0
+        assert gaps == tuple()
+
+    def test_streaks_single_value(self):
+        """Test streaks with single data point."""
+        data = {datetime(2024, 1, 1): 10.0}
+        series = Series(data)
+        streaks = series.streaks("W")
+
+        # Single point has zero duration
+        from datetime import timedelta
+
+        assert len(streaks) == 1
+        assert streaks[0] == timedelta(days=0)
+
+    def test_gaps_single_value(self):
+        """Test gaps with single data point."""
+        data = {datetime(2024, 1, 1): 10.0}
+        series = Series(data)
+        gaps = series.gaps("W")
+
+        # Cannot have gaps with single data point
+        assert len(gaps) == 0
+        assert gaps == tuple()
+
+    def test_streaks_monthly(self):
+        """Test streaks with monthly buckets."""
+        data = {
+            datetime(2024, 1, 15): 10.0,  # January
+            datetime(2024, 2, 20): 20.0,  # February
+            datetime(2024, 3, 5): 30.0,  # March
+            # Gap in April
+            datetime(2024, 5, 10): 40.0,  # May
+            datetime(2024, 6, 25): 50.0,  # June
+        }
+        series = Series(data)
+        streaks = series.streaks("M")
+
+        # First streak: Jan 15 to Mar 5 = 50 days
+        # Second streak: May 10 to Jun 25 = 46 days
+        from datetime import timedelta
+
+        assert len(streaks) == 2
+        assert streaks[0] == timedelta(days=50)
+        assert streaks[1] == timedelta(days=46)
+
+    def test_gaps_monthly(self):
+        """Test gaps with monthly buckets."""
+        data = {
+            datetime(2024, 1, 15): 10.0,  # January
+            datetime(2024, 2, 20): 20.0,  # February
+            # Gap in March
+            datetime(2024, 4, 10): 30.0,  # April
+        }
+        series = Series(data)
+        gaps = series.gaps("M")
+
+        # Gap: Feb 20 to Apr 10 = 50 days
+        from datetime import timedelta
+
+        assert len(gaps) == 1
+        assert gaps[0] == timedelta(days=50)
+
+    def test_streaks_yearly(self):
+        """Test streaks with yearly buckets."""
+        data = {
+            datetime(2022, 3, 15): 10.0,  # 2022
+            datetime(2023, 8, 20): 20.0,  # 2023
+            # Gap in 2024
+            datetime(2025, 1, 10): 30.0,  # 2025
+        }
+        series = Series(data)
+        streaks = series.streaks("Y")
+
+        # First streak: Mar 15 2022 to Aug 20 2023 = 523 days
+        # Second streak: Jan 10 2025 (single year, zero duration)
+        from datetime import timedelta
+
+        assert len(streaks) == 2
+        assert streaks[0] == timedelta(days=523)
+        assert streaks[1] == timedelta(days=0)
+
+    def test_gaps_yearly(self):
+        """Test gaps with yearly buckets."""
+        data = {
+            datetime(2022, 8, 15): 10.0,  # 2022
+            datetime(2023, 6, 20): 20.0,  # 2023
+            # Gap in 2024
+            datetime(2025, 3, 10): 30.0,  # 2025
+        }
+        series = Series(data)
+        gaps = series.gaps("Y")
+
+        # Gap: Jun 20 2023 to Mar 10 2025 = 629 days
+        from datetime import timedelta
+
+        assert len(gaps) == 1
+        assert gaps[0] == timedelta(days=629)
+
+    def test_streaks_daily(self):
+        """Test streaks with daily buckets."""
+        data = {
+            datetime(2024, 1, 1, 10, 0): 10.0,
+            datetime(2024, 1, 2, 14, 0): 20.0,
+            datetime(2024, 1, 3, 9, 0): 30.0,
+            # Gap on Jan 4
+            datetime(2024, 1, 5, 11, 0): 40.0,
+            datetime(2024, 1, 6, 16, 0): 50.0,
+        }
+        series = Series(data)
+        streaks = series.streaks("D")
+
+        # First streak: Jan 1 10:00 to Jan 3 09:00 = 1 day 23 hours
+        # Second streak: Jan 5 11:00 to Jan 6 16:00 = 1 day 5 hours
+        from datetime import timedelta
+
+        assert len(streaks) == 2
+        assert streaks[0] == timedelta(days=1, hours=23)
+        assert streaks[1] == timedelta(days=1, hours=5)
+
+    def test_gaps_daily(self):
+        """Test gaps with daily buckets."""
+        data = {
+            datetime(2024, 1, 1, 10, 0): 10.0,
+            datetime(2024, 1, 2, 14, 0): 20.0,
+            datetime(2024, 1, 3, 9, 0): 30.0,
+            # Gap on Jan 4
+            datetime(2024, 1, 5, 11, 0): 40.0,
+        }
+        series = Series(data)
+        gaps = series.gaps("D")
+
+        # Gap: Jan 3 09:00 to Jan 5 11:00 = 2 days 2 hours
+        from datetime import timedelta
+
+        assert len(gaps) == 1
+        assert gaps[0] == timedelta(days=2, hours=2)
+
+    def test_streaks_multiple_gaps(self):
+        """Test streaks with multiple gaps."""
+        data = {
+            datetime(2024, 1, 1): 10.0,  # Week 1
+            datetime(2024, 1, 8): 20.0,  # Week 2
+            # Gap in week 3
+            datetime(2024, 1, 22): 30.0,  # Week 4
+            # Gap in week 5
+            datetime(2024, 2, 5): 40.0,  # Week 6
+            datetime(2024, 2, 12): 50.0,  # Week 7
+        }
+        series = Series(data)
+        streaks = series.streaks("W")
+
+        # Three streaks
+        from datetime import timedelta
+
+        assert len(streaks) == 3
+        assert streaks[0] == timedelta(days=7)  # Week 1 to Week 2
+        assert streaks[1] == timedelta(days=0)  # Week 4 only
+        assert streaks[2] == timedelta(days=7)  # Week 6 to Week 7
+
+    def test_gaps_multiple_gaps(self):
+        """Test gaps with multiple gaps."""
+        data = {
+            datetime(2024, 1, 1): 10.0,  # Week 1
+            datetime(2024, 1, 8): 20.0,  # Week 2
+            # Gap in week 3
+            datetime(2024, 1, 22): 30.0,  # Week 4
+            # Gap in week 5
+            datetime(2024, 2, 5): 40.0,  # Week 6
+        }
+        series = Series(data)
+        gaps = series.gaps("W")
+
+        # Two gaps
+        from datetime import timedelta
+
+        assert len(gaps) == 2
+        assert gaps[0] == timedelta(days=14)  # Week 2 to Week 4
+        assert gaps[1] == timedelta(days=14)  # Week 4 to Week 6
+
+    def test_streaks_multiple_datapoints_same_bucket(self):
+        """Test streaks when multiple data points fall in same bucket."""
+        data = {
+            datetime(2024, 1, 1, 10, 0): 10.0,  # Monday Week 1
+            datetime(2024, 1, 3, 14, 0): 20.0,  # Wednesday Week 1
+            datetime(2024, 1, 5, 9, 0): 30.0,  # Friday Week 1
+            datetime(2024, 1, 8, 11, 0): 40.0,  # Monday Week 2
+            datetime(2024, 1, 10, 16, 0): 50.0,  # Wednesday Week 2
+        }
+        series = Series(data)
+        streaks = series.streaks("W")
+
+        # Single streak from first to last timestamp
+        # Jan 1 10:00 to Jan 10 16:00 = 9 days 6 hours
+        from datetime import timedelta
+
+        assert len(streaks) == 1
+        assert streaks[0] == timedelta(days=9, hours=6)
+
+    def test_gaps_with_multiple_datapoints_same_bucket(self):
+        """Test gaps when multiple data points fall in same bucket."""
+        data = {
+            datetime(2024, 1, 1, 10, 0): 10.0,  # Monday Week 1
+            datetime(2024, 1, 3, 14, 0): 20.0,  # Wednesday Week 1
+            # Gap in week 2
+            datetime(2024, 1, 15, 9, 0): 30.0,  # Monday Week 3
+            datetime(2024, 1, 17, 11, 0): 40.0,  # Wednesday Week 3
+        }
+        series = Series(data)
+        gaps = series.gaps("W")
+
+        # Gap from last timestamp in week 1 to first in week 3
+        # Jan 3 14:00 to Jan 15 09:00 = 11 days 19 hours
+        from datetime import timedelta
+
+        assert len(gaps) == 1
+        assert gaps[0] == timedelta(days=11, hours=19)
+
+    def test_streaks_consecutive_years(self):
+        """Test streaks with consecutive years."""
+        data = {
+            datetime(2022, 6, 15): 10.0,
+            datetime(2023, 8, 20): 20.0,
+            datetime(2024, 3, 10): 30.0,
+        }
+        series = Series(data)
+        streaks = series.streaks("Y")
+
+        # Single streak spanning three years
+        # Jun 15 2022 to Mar 10 2024 = 634 days
+        from datetime import timedelta
+
+        assert len(streaks) == 1
+        assert streaks[0] == timedelta(days=634)
+
+    def test_gaps_two_values_different_buckets(self):
+        """Test gaps with exactly two values in different buckets."""
+        data = {
+            datetime(2024, 1, 1): 10.0,  # Week 1
+            datetime(2024, 1, 15): 20.0,  # Week 3
+        }
+        series = Series(data)
+        gaps = series.gaps("W")
+
+        # Gap between week 1 and week 3
+        from datetime import timedelta
+
+        assert len(gaps) == 1
+        assert gaps[0] == timedelta(days=14)  # Jan 1 to Jan 15
+
+    def test_streaks_two_values_different_buckets(self):
+        """Test streaks with exactly two values in different buckets."""
+        data = {
+            datetime(2024, 1, 1): 10.0,  # Week 1
+            datetime(2024, 1, 15): 20.0,  # Week 3
+        }
+        series = Series(data)
+        streaks = series.streaks("W")
+
+        # Two separate streaks (no consecutive weeks)
+        from datetime import timedelta
+
+        assert len(streaks) == 2
+        assert streaks[0] == timedelta(days=0)  # Week 1 only
+        assert streaks[1] == timedelta(days=0)  # Week 3 only
+
+    def test_streaks_two_values_consecutive_buckets(self):
+        """Test streaks with two values in consecutive buckets."""
+        data = {
+            datetime(2024, 1, 1): 10.0,  # Week 1
+            datetime(2024, 1, 8): 20.0,  # Week 2
+        }
+        series = Series(data)
+        streaks = series.streaks("W")
+
+        # Single streak
+        from datetime import timedelta
+
+        assert len(streaks) == 1
+        assert streaks[0] == timedelta(days=7)
+
+    def test_gaps_two_values_consecutive_buckets(self):
+        """Test gaps with two values in consecutive buckets."""
+        data = {
+            datetime(2024, 1, 1): 10.0,  # Week 1
+            datetime(2024, 1, 8): 20.0,  # Week 2
+        }
+        series = Series(data)
+        gaps = series.gaps("W")
+
+        # No gaps
+        assert len(gaps) == 0
+
+    @requires_timezone_db
+    def test_streaks_with_timezone(self):
+        """Test streaks preserves timezone."""
+        stockholm = ZoneInfo("Europe/Stockholm")
+        data = {
+            datetime(2024, 1, 1, 10, 0, tzinfo=stockholm): 10.0,
+            datetime(2024, 1, 8, 10, 0, tzinfo=stockholm): 20.0,
+            datetime(2024, 1, 15, 10, 0, tzinfo=stockholm): 30.0,
+        }
+        series = Series(data, tz="Europe/Stockholm")
+        streaks = series.streaks("W")
+
+        # Should work correctly with timezone-aware data
+        from datetime import timedelta
+
+        assert len(streaks) == 1
+        assert streaks[0] == timedelta(days=14)
+
+    @requires_timezone_db
+    def test_gaps_with_timezone(self):
+        """Test gaps preserves timezone."""
+        stockholm = ZoneInfo("Europe/Stockholm")
+        data = {
+            datetime(2024, 1, 1, 10, 0, tzinfo=stockholm): 10.0,
+            datetime(2024, 1, 15, 10, 0, tzinfo=stockholm): 20.0,
+        }
+        series = Series(data, tz="Europe/Stockholm")
+        gaps = series.gaps("W")
+
+        # Should work correctly with timezone-aware data
+        from datetime import timedelta
+
+        assert len(gaps) == 1
+        assert gaps[0] == timedelta(days=14)
+
+    def test_streaks_long_gap(self):
+        """Test streaks with a long gap."""
+        data = {
+            datetime(2024, 1, 1): 10.0,  # Week 1
+            datetime(2024, 1, 8): 20.0,  # Week 2
+            # Long gap
+            datetime(2024, 6, 3): 30.0,  # Week 23
+        }
+        series = Series(data)
+        streaks = series.streaks("W")
+
+        # Two streaks
+        from datetime import timedelta
+
+        assert len(streaks) == 2
+        assert streaks[0] == timedelta(days=7)  # Week 1 to Week 2
+        assert streaks[1] == timedelta(days=0)  # Week 23 only
+
+    def test_gaps_long_gap(self):
+        """Test gaps with a long gap."""
+        data = {
+            datetime(2024, 1, 1): 10.0,  # Week 1
+            datetime(2024, 1, 8): 20.0,  # Week 2
+            # Long gap (21 weeks)
+            datetime(2024, 6, 3): 30.0,  # Week 23
+        }
+        series = Series(data)
+        gaps = series.gaps("W")
+
+        # One long gap
+        from datetime import timedelta
+
+        assert len(gaps) == 1
+        # Jan 8 to Jun 3 = 147 days
+        assert gaps[0] == timedelta(days=147)
+
+    def test_streaks_returns_tuple(self):
+        """Test that streaks returns a tuple."""
+        data = {
+            datetime(2024, 1, 1): 10.0,
+            datetime(2024, 1, 8): 20.0,
+        }
+        series = Series(data)
+        streaks = series.streaks("W")
+
+        assert isinstance(streaks, tuple)
+
+    def test_gaps_returns_tuple(self):
+        """Test that gaps returns a tuple."""
+        data = {
+            datetime(2024, 1, 1): 10.0,
+            datetime(2024, 1, 15): 20.0,
+        }
+        series = Series(data)
+        gaps = series.gaps("W")
+
+        assert isinstance(gaps, tuple)
+
+    def test_streaks_unsorted_data(self):
+        """Test streaks with unsorted input data."""
+        # Data provided out of chronological order
+        data = {
+            datetime(2024, 1, 15): 30.0,  # Week 3
+            datetime(2024, 1, 1): 10.0,  # Week 1
+            datetime(2024, 1, 8): 20.0,  # Week 2
+        }
+        series = Series(data)
+        streaks = series.streaks("W")
+
+        # Should handle sorting internally
+        from datetime import timedelta
+
+        assert len(streaks) == 1
+        assert streaks[0] == timedelta(days=14)
+
+    def test_gaps_unsorted_data(self):
+        """Test gaps with unsorted input data."""
+        # Data provided out of chronological order
+        data = {
+            datetime(2024, 1, 22): 30.0,  # Week 4
+            datetime(2024, 1, 1): 10.0,  # Week 1
+            datetime(2024, 1, 8): 20.0,  # Week 2
+        }
+        series = Series(data)
+        gaps = series.gaps("W")
+
+        # Should handle sorting internally
+        from datetime import timedelta
+
+        assert len(gaps) == 1
+        assert gaps[0] == timedelta(days=14)
+
+
 # ---- Edge cases and error handling ----
 
 

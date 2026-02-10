@@ -650,6 +650,161 @@ class Series:
 
         return Series(result, tz=self._tz)
 
+    # ---- Data frequency statistics ----
+
+    def streaks(self, rule: Rule) -> tuple[timedelta, ...]:
+        """
+        Calculate periods of consecutive data presence for the given rule.
+
+        Timedeltas are computed from actual timestamps in the original data,
+        not from resampled bucket boundaries.
+
+        Parameters
+        ----------
+        rule:
+            Resampling rule ("Y", "M", "W", "D") to determine bucket granularity.
+
+        Returns
+        -------
+        tuple[timedelta, ...]:
+            A tuple of timedeltas, each representing the duration from the first
+            to the last actual timestamp in an uninterrupted sequence of buckets.
+            A streak of one bucket has a timedelta of 0.
+            Empty tuple if the series is empty.
+
+        Examples
+        --------
+        >>> # Series with Monday data in weeks 1, 2, 3, then Sunday in week 5, Tuesday in week 6
+        >>> series.streaks("W")
+        (timedelta(days=14), timedelta(days=2))  # Mon->Mon 2 weeks, Sun->Tue next week
+        """
+        if len(self) == 0:
+            return tuple()
+
+        # Build a map from bucket to original timestamps in that bucket
+        bucket_to_timestamps: dict[Timestamp, list[Timestamp]] = defaultdict(list)
+        for ts in self.index:
+            bucket_key = self._get_bucket_key(ts, rule)
+            bucket_to_timestamps[bucket_key].append(ts)
+
+        # Sort buckets
+        sorted_buckets = sorted(bucket_to_timestamps.keys())
+        if len(sorted_buckets) == 0:
+            return tuple()
+
+        # Find consecutive runs of buckets and calculate streaks from actual data
+        streaks_list: list[timedelta] = []
+        streak_buckets = [sorted_buckets[0]]
+
+        for i in range(1, len(sorted_buckets)):
+            current_bucket = sorted_buckets[i]
+            prev_bucket = sorted_buckets[i - 1]
+            expected_next = self._next_bucket(prev_bucket, rule)
+
+            if current_bucket == expected_next:
+                # Continue the streak
+                streak_buckets.append(current_bucket)
+            else:
+                # Streak ended, calculate duration from actual timestamps
+                first_bucket = streak_buckets[0]
+                last_bucket = streak_buckets[-1]
+                first_timestamp = min(bucket_to_timestamps[first_bucket])
+                last_timestamp = max(bucket_to_timestamps[last_bucket])
+                duration = last_timestamp - first_timestamp
+                streaks_list.append(duration)
+
+                # Start new streak
+                streak_buckets = [current_bucket]
+
+        # Record the final streak
+        first_bucket = streak_buckets[0]
+        last_bucket = streak_buckets[-1]
+        first_timestamp = min(bucket_to_timestamps[first_bucket])
+        last_timestamp = max(bucket_to_timestamps[last_bucket])
+        duration = last_timestamp - first_timestamp
+        streaks_list.append(duration)
+
+        return tuple(streaks_list)
+
+    def gaps(self, rule: Rule) -> tuple[timedelta, ...]:
+        """
+        Calculate periods of missing data for the given rule.
+
+        Timedeltas are computed from actual timestamps in the original data,
+        not from resampled bucket boundaries.
+
+        Parameters
+        ----------
+        rule:
+            Resampling rule ("Y", "M", "W", "D") to determine bucket granularity.
+
+        Returns
+        -------
+        tuple[timedelta, ...]:
+            A tuple of timedeltas, each representing the duration from the last
+            actual timestamp before a gap to the first actual timestamp after it.
+            Only gaps between the first and last data points are considered.
+            Empty tuple if there are no gaps or the series is empty.
+
+        Examples
+        --------
+        >>> # Monday data in weeks 1, 2, 3, gap in week 4, then Sunday in week 5
+        >>> series.gaps("W")
+        (timedelta(days=20),)  # Monday in week 3 to Sunday in week 5
+        """
+        if len(self) == 0:
+            return tuple()
+
+        # Build a map from bucket to original timestamps in that bucket
+        bucket_to_timestamps: dict[Timestamp, list[Timestamp]] = defaultdict(list)
+        for ts in self.index:
+            bucket_key = self._get_bucket_key(ts, rule)
+            bucket_to_timestamps[bucket_key].append(ts)
+
+        # Sort buckets
+        sorted_buckets = sorted(bucket_to_timestamps.keys())
+        if len(sorted_buckets) <= 1:
+            # Need at least 2 data points to have gaps
+            return tuple()
+
+        # Find gaps between consecutive data points
+        gaps_list: list[timedelta] = []
+
+        for i in range(len(sorted_buckets) - 1):
+            current_bucket = sorted_buckets[i]
+            next_bucket = sorted_buckets[i + 1]
+            expected_next = self._next_bucket(current_bucket, rule)
+
+            # If next data bucket is not consecutive, there's a gap
+            if next_bucket != expected_next:
+                # Find last timestamp in current bucket and first in next bucket
+                last_timestamp_before_gap = max(bucket_to_timestamps[current_bucket])
+                first_timestamp_after_gap = min(bucket_to_timestamps[next_bucket])
+                duration = first_timestamp_after_gap - last_timestamp_before_gap
+                gaps_list.append(duration)
+
+        return tuple(gaps_list)
+
+    def _next_bucket(self, bucket: Timestamp, rule: Rule) -> Timestamp:
+        """Calculate the next bucket timestamp given a current bucket and rule."""
+        if rule == "Y":
+            # Next year
+            return datetime(bucket.year + 1, 1, 1, tzinfo=bucket.tzinfo)
+        elif rule == "M":
+            # Next month
+            if bucket.month == 12:
+                return datetime(bucket.year + 1, 1, 1, tzinfo=bucket.tzinfo)
+            else:
+                return datetime(bucket.year, bucket.month + 1, 1, tzinfo=bucket.tzinfo)
+        elif rule == "W":
+            # Next week (7 days later)
+            return bucket + timedelta(days=7)
+        elif rule == "D":
+            # Next day
+            return bucket + timedelta(days=1)
+        else:
+            raise ValueError(f"Unsupported rule: {rule}")
+
     # ---- plotting ----
 
     def plot(
