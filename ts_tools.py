@@ -61,6 +61,8 @@ class Agg(str, Enum):
     LAST = "last"
     STREAK = "streak"
     GAP = "gap"
+    CUMSUM = "cumsum"
+    DIFF = "diff"
 
 
 @dataclass(frozen=True, slots=True)
@@ -404,10 +406,11 @@ class Series:
             bucket_key = self._get_bucket_key(ts, period)
             buckets[bucket_key].append(value)
 
+        result: dict[Timestamp, float] = {}
+
         # Handle STREAK and GAP aggregations
         if agg == Agg.STREAK or agg == Agg.GAP:
             sorted_buckets = sorted(buckets.keys())
-            result: dict[Timestamp, float] = {}
 
             for i, bucket_key in enumerate(sorted_buckets):
                 if agg == Agg.STREAK:
@@ -447,8 +450,30 @@ class Series:
 
             return Series(result, tz=self._tz)
 
+        # Handle CUMSUM and DIFF aggregation
+        if agg == Agg.CUMSUM or agg == Agg.DIFF:
+            result: dict[Timestamp, float] = {}
+            previous = 0.0 if agg == Agg.CUMSUM else None
+            for bucket_key, value in buckets.items():
+                if len(value) != 1:
+                    # Refuse the temptation to guess
+                    raise ValueError(
+                        f"{agg} aggregation requires exactly one value per "
+                        f"bucket, but bucket {bucket_key} has {len(value)} "
+                        "values. Use another aggregation method first."
+                    )
+
+                if agg == Agg.CUMSUM:
+                    previous += value[0]
+                    result[bucket_key] = previous
+                else:  # agg == Agg.DIFF
+                    result[bucket_key] = (
+                        value[0] - previous if previous is not None else float("nan")
+                    )
+                    previous = value[0]
+            return Series(result, tz=self._tz)
+
         # Apply standard aggregations
-        result: dict[Timestamp, float] = {}
         for bucket_key, values in buckets.items():
             if agg == Agg.SUM:
                 result[bucket_key] = sum(values)
@@ -549,95 +574,6 @@ class Series:
     def to_weekly(self, agg: Agg = Agg.SUM) -> Series:
         """Convenience alias for resample("W", agg=...)."""
         return self.resample("W", agg=agg)
-
-    # ---- transforms: cumsum / diff ----
-
-    def cumsum(
-        self, *, start: float = 0.0, by: Optional[CalendarPeriod] = None
-    ) -> Series:
-        """
-        Cumulative sum over time.
-
-        Parameters
-        ----------
-        start:
-            Initial offset added before the first element.
-        by:
-            If provided ("Y"/"M"/"W"/"D"), reset the cumulative sum at each bucket boundary.
-
-        Returns
-        -------
-        Series:
-            Same timestamps as input, values replaced by cumulative sums.
-        """
-        if len(self) == 0:
-            return Series({}, tz=self._tz)
-
-        items = list(self._data.items())
-        result: dict[Timestamp, float] = {}
-
-        if by is None:
-            # Simple cumulative sum across entire series
-            cumulative = start
-            for ts, value in items:
-                cumulative += value
-                result[ts] = cumulative
-        else:
-            # Cumulative sum with bucket-based resets
-            cumulative = start
-            current_bucket = None
-
-            for ts, value in items:
-                bucket_key = self._get_bucket_key(ts, by)
-
-                # Reset cumulative sum if we've moved to a new bucket
-                if current_bucket is None:
-                    current_bucket = bucket_key
-                elif bucket_key != current_bucket:
-                    cumulative = start
-                    current_bucket = bucket_key
-
-                cumulative += value
-                result[ts] = cumulative
-
-        return Series(result, tz=self._tz)
-
-    def diff(self, *, periods: int = 1) -> Series:
-        """
-        Compute differences over time.
-
-        Parameters
-        ----------
-        periods:
-            Number of periods to shift for calculating difference.
-            Default is 1 (difference from previous value).
-
-        Returns
-        -------
-        Series:
-            A new series with the same timestamps. The first `periods` values
-            will be NaN (represented as None and excluded from the result).
-            Each subsequent value is the difference: value[i] - value[i-periods].
-        """
-        if periods < 1:
-            raise ValueError("periods must be >= 1")
-
-        if len(self) == 0:
-            return Series({}, tz=self._tz)
-
-        if periods >= len(self):
-            # Not enough data points to compute any differences
-            return Series({}, tz=self._tz)
-
-        result: dict[Timestamp, float] = {}
-
-        # Compute differences starting from index `periods`
-        for i in range(periods, len(self._sorted_items)):
-            ts_current, val_current = self._sorted_items[i]
-            _, val_previous = self._sorted_items[i - periods]
-            result[ts_current] = val_current - val_previous
-
-        return Series(result, tz=self._tz)
 
     # ---- plotting ----
 
