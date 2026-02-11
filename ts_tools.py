@@ -1,15 +1,4 @@
-"""
-ts_tools: Convenience utilities for time series data.
-
-Assumptions
-- Input data is a mapping of datetime.datetime -> float.
-- Primary operations: bucket aggregation (Y/M/ISO-W), cumulative sums, diffs, plotting.
-
-Design goals
-- Small, explicit API.
-- Immutable-ish transformations: operations return new Series objects.
-- Deterministic time handling: sorting, timezone normalization options.
-"""
+"""ts_tools: Convenience utilities for low frequency time series data."""
 
 from __future__ import annotations
 
@@ -71,6 +60,8 @@ class Agg(str, Enum):
     COUNT = "count"
     FIRST = "first"
     LAST = "last"
+    STREAK = "streak"
+    GAP = "gap"
 
 
 @dataclass(frozen=True, slots=True)
@@ -394,6 +385,9 @@ class Series:
             "Y" year, "M" month, "W" week, "D" day.
         agg:
             Aggregation to apply to values that fall within the same bucket.
+            Special aggregations:
+            - STREAK: For each bucket, count the number of preceding consecutive buckets.
+            - GAP: For each bucket, count the number of preceding missing buckets.
 
         Returns
         -------
@@ -411,7 +405,50 @@ class Series:
             bucket_key = self._get_bucket_key(ts, period)
             buckets[bucket_key].append(value)
 
-        # Apply aggregation
+        # Handle STREAK and GAP aggregations
+        if agg == Agg.STREAK or agg == Agg.GAP:
+            sorted_buckets = sorted(buckets.keys())
+            result: dict[Timestamp, float] = {}
+
+            for i, bucket_key in enumerate(sorted_buckets):
+                if agg == Agg.STREAK:
+                    # Count consecutive buckets before this one
+                    streak_count = 0
+                    current = bucket_key
+
+                    # Walk backwards
+                    for j in range(i - 1, -1, -1):
+                        prev_bucket = sorted_buckets[j]
+                        # Calculate what the previous bucket should be
+                        expected_prev = self._prev_bucket(current, period)
+
+                        if prev_bucket == expected_prev:
+                            streak_count += 1
+                            current = prev_bucket
+                        else:
+                            # Gap found, stop counting
+                            break
+
+                    result[bucket_key] = float(streak_count)
+                else:  # Agg.GAP
+                    # Count missing buckets immediately before this one
+                    gap_count = 0
+                    if i > 0:
+                        prev_bucket = sorted_buckets[i - 1]
+                        current_bucket = bucket_key
+                        # Count how many buckets should exist between prev and current
+                        temp = prev_bucket
+                        while True:
+                            temp = self._next_bucket(temp, period)
+                            if temp == current_bucket:
+                                break
+                            gap_count += 1
+
+                    result[bucket_key] = float(gap_count)
+
+            return Series(result, tz=self._tz)
+
+        # Apply standard aggregations
         result: dict[Timestamp, float] = {}
         for bucket_key, values in buckets.items():
             if agg == Agg.SUM:
@@ -459,6 +496,46 @@ class Series:
         elif period == "D":
             # Day: 00:00 of that day
             return datetime(ts.year, ts.month, ts.day, tzinfo=tz_info)
+        else:
+            raise ValueError(f"Unsupported period: {period}")
+
+    def _prev_bucket(self, bucket: Timestamp, period: CalendarPeriod) -> Timestamp:
+        """Calculate the previous bucket timestamp given a current bucket and period."""
+        if period == "Y":
+            # Previous year
+            return datetime(bucket.year - 1, 1, 1, tzinfo=bucket.tzinfo)
+        elif period == "M":
+            # Previous month
+            if bucket.month == 1:
+                return datetime(bucket.year - 1, 12, 1, tzinfo=bucket.tzinfo)
+            else:
+                return datetime(bucket.year, bucket.month - 1, 1, tzinfo=bucket.tzinfo)
+        elif period == "W":
+            # Previous week (7 days earlier)
+            return bucket - timedelta(days=7)
+        elif period == "D":
+            # Previous day
+            return bucket - timedelta(days=1)
+        else:
+            raise ValueError(f"Unsupported period: {period}")
+
+    def _next_bucket(self, bucket: Timestamp, period: CalendarPeriod) -> Timestamp:
+        """Calculate the next bucket timestamp given a current bucket and period."""
+        if period == "Y":
+            # Next year
+            return datetime(bucket.year + 1, 1, 1, tzinfo=bucket.tzinfo)
+        elif period == "M":
+            # Next month
+            if bucket.month == 12:
+                return datetime(bucket.year + 1, 1, 1, tzinfo=bucket.tzinfo)
+            else:
+                return datetime(bucket.year, bucket.month + 1, 1, tzinfo=bucket.tzinfo)
+        elif period == "W":
+            # Next week (7 days later)
+            return bucket + timedelta(days=7)
+        elif period == "D":
+            # Next day
+            return bucket + timedelta(days=1)
         else:
             raise ValueError(f"Unsupported period: {period}")
 
@@ -650,161 +727,6 @@ class Series:
             result[ts_current] = val_current - val_previous
 
         return Series(result, tz=self._tz)
-
-    # ---- Data frequency statistics ----
-
-    def streaks(self, period: CalendarPeriod) -> tuple[timedelta, ...]:
-        """
-        Calculate periods of consecutive data presence for the given period.
-
-        Timedeltas are computed from actual timestamps in the original data,
-        not from resampled bucket boundaries.
-
-        Parameters
-        ----------
-        period:
-            Resampling period ("Y", "M", "W", "D") to determine bucket granularity.
-
-        Returns
-        -------
-        tuple[timedelta, ...]:
-            A tuple of timedeltas, each representing the duration from the first
-            to the last actual timestamp in an uninterrupted sequence of buckets.
-            A streak of one bucket has a timedelta of 0.
-            Empty tuple if the series is empty.
-
-        Examples
-        --------
-        >>> # Series with Monday data in weeks 1, 2, 3, then Sunday in week 5, Tuesday in week 6
-        >>> series.streaks("W")
-        (timedelta(days=14), timedelta(days=2))  # Mon->Mon 2 weeks, Sun->Tue next week
-        """
-        if len(self) == 0:
-            return tuple()
-
-        # Build a map from bucket to original timestamps in that bucket
-        bucket_to_timestamps: dict[Timestamp, list[Timestamp]] = defaultdict(list)
-        for ts in self.index:
-            bucket_key = self._get_bucket_key(ts, period)
-            bucket_to_timestamps[bucket_key].append(ts)
-
-        # Sort buckets
-        sorted_buckets = sorted(bucket_to_timestamps.keys())
-        if len(sorted_buckets) == 0:
-            return tuple()
-
-        # Find consecutive runs of buckets and calculate streaks from actual data
-        streaks_list: list[timedelta] = []
-        streak_buckets = [sorted_buckets[0]]
-
-        for i in range(1, len(sorted_buckets)):
-            current_bucket = sorted_buckets[i]
-            prev_bucket = sorted_buckets[i - 1]
-            expected_next = self._next_bucket(prev_bucket, period)
-
-            if current_bucket == expected_next:
-                # Continue the streak
-                streak_buckets.append(current_bucket)
-            else:
-                # Streak ended, calculate duration from actual timestamps
-                first_bucket = streak_buckets[0]
-                last_bucket = streak_buckets[-1]
-                first_timestamp = min(bucket_to_timestamps[first_bucket])
-                last_timestamp = max(bucket_to_timestamps[last_bucket])
-                duration = last_timestamp - first_timestamp
-                streaks_list.append(duration)
-
-                # Start new streak
-                streak_buckets = [current_bucket]
-
-        # Record the final streak
-        first_bucket = streak_buckets[0]
-        last_bucket = streak_buckets[-1]
-        first_timestamp = min(bucket_to_timestamps[first_bucket])
-        last_timestamp = max(bucket_to_timestamps[last_bucket])
-        duration = last_timestamp - first_timestamp
-        streaks_list.append(duration)
-
-        return tuple(streaks_list)
-
-    def gaps(self, period: CalendarPeriod) -> tuple[timedelta, ...]:
-        """
-        Calculate periods of missing data for the given period.
-
-        Timedeltas are computed from actual timestamps in the original data,
-        not from resampled bucket boundaries.
-
-        Parameters
-        ----------
-        period:
-            Resampling period ("Y", "M", "W", "D") to determine bucket granularity.
-
-        Returns
-        -------
-        tuple[timedelta, ...]:
-            A tuple of timedeltas, each representing the duration from the last
-            actual timestamp before a gap to the first actual timestamp after it.
-            Only gaps between the first and last data points are considered.
-            Empty tuple if there are no gaps or the series is empty.
-
-        Examples
-        --------
-        >>> # Monday data in weeks 1, 2, 3, gap in week 4, then Sunday in week 5
-        >>> series.gaps("W")
-        (timedelta(days=20),)  # Monday in week 3 to Sunday in week 5
-        """
-        if len(self) == 0:
-            return tuple()
-
-        # Build a map from bucket to original timestamps in that bucket
-        bucket_to_timestamps: dict[Timestamp, list[Timestamp]] = defaultdict(list)
-        for ts in self.index:
-            bucket_key = self._get_bucket_key(ts, period)
-            bucket_to_timestamps[bucket_key].append(ts)
-
-        # Sort buckets
-        sorted_buckets = sorted(bucket_to_timestamps.keys())
-        if len(sorted_buckets) <= 1:
-            # Need at least 2 data points to have gaps
-            return tuple()
-
-        # Find gaps between consecutive data points
-        gaps_list: list[timedelta] = []
-
-        for i in range(len(sorted_buckets) - 1):
-            current_bucket = sorted_buckets[i]
-            next_bucket = sorted_buckets[i + 1]
-            expected_next = self._next_bucket(current_bucket, period)
-
-            # If next data bucket is not consecutive, there's a gap
-            if next_bucket != expected_next:
-                # Find last timestamp in current bucket and first in next bucket
-                last_timestamp_before_gap = max(bucket_to_timestamps[current_bucket])
-                first_timestamp_after_gap = min(bucket_to_timestamps[next_bucket])
-                duration = first_timestamp_after_gap - last_timestamp_before_gap
-                gaps_list.append(duration)
-
-        return tuple(gaps_list)
-
-    def _next_bucket(self, bucket: Timestamp, period: CalendarPeriod) -> Timestamp:
-        """Calculate the next bucket timestamp given a current bucket and period."""
-        if period == "Y":
-            # Next year
-            return datetime(bucket.year + 1, 1, 1, tzinfo=bucket.tzinfo)
-        elif period == "M":
-            # Next month
-            if bucket.month == 12:
-                return datetime(bucket.year + 1, 1, 1, tzinfo=bucket.tzinfo)
-            else:
-                return datetime(bucket.year, bucket.month + 1, 1, tzinfo=bucket.tzinfo)
-        elif period == "W":
-            # Next week (7 days later)
-            return bucket + timedelta(days=7)
-        elif period == "D":
-            # Next day
-            return bucket + timedelta(days=1)
-        else:
-            raise ValueError(f"Unsupported period: {period}")
 
     # ---- plotting ----
 

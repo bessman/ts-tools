@@ -1,12 +1,13 @@
 # ts-tools
 
-Convenience utilities for time series data.
+Convenience utilities for low frequency time series data.
 
 ## Features
 
 - Time series data handling with timezone support
-- Bucket aggregation (yearly, monthly, weekly)
+- Bucket aggregation by calendar period (yearly, monthly, weekly, daily)
 - Cumulative sums and differences
+- Frequency statistics
 - Optional plotting with matplotlib
 
 ## Installation
