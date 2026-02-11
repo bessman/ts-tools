@@ -571,7 +571,78 @@ class Series:
 
     # ---- plotting ----
 
-    def plot(
+    def _prepare_multiperiod_plot(
+        self,
+        periods: Sequence[CalendarPeriod],
+        agg: Agg,
+        ax: Axes | None,
+        labels: Optional[Sequence[str]],
+    ) -> tuple[Axes, list[tuple[int, CalendarPeriod, Series, str]]]:
+        """Helper method to prepare data for multi-period plots.
+
+        Returns
+        -------
+        tuple:
+            - Axes: The matplotlib axes to plot into
+            - list: Prepared plot data as tuples of (plot_index, period, resampled_series, label)
+                   sorted by period coarseness (coarsest first)
+        """
+        if not PLOTTING_AVAILABLE:
+            raise ImportError(
+                "Plotting requires matplotlib. Install it with: pip install matplotlib"
+            )
+
+        import matplotlib.pyplot as plt
+
+        # Validate inputs
+        if not periods:
+            raise ValueError("At least one period is required")
+
+        if labels is not None and len(labels) != len(periods):
+            raise ValueError(
+                f"Number of labels ({len(labels)}) must match number of periods ({len(periods)})"
+            )
+
+        # Create axes if not provided
+        if ax is None:
+            _, ax = plt.subplots()
+
+        # Generate automatic labels if not provided
+        if labels is None:
+            period_names = {
+                "Y": "Yearly",
+                "M": "Monthly",
+                "W": "Weekly",
+                "D": "Daily",
+            }
+            labels = [
+                f"{period_names.get(period, period)} ({period})" for period in periods
+            ]
+
+        # Define period ordering (coarsest to finest)
+        period_order = {"Y": 0, "M": 1, "W": 2, "D": 3}
+
+        # Sort periods by coarseness with original indices, then resample
+        periods_with_indices = sorted(
+            enumerate(periods), key=lambda x: period_order.get(x[1], 999)
+        )
+
+        prepared_data = []
+        for plot_index, (original_index, period) in enumerate(periods_with_indices):
+            # Resample series for this period
+            resampled = self.aggregate(period, agg=agg)
+
+            # Skip if no data
+            if len(resampled) == 0:
+                continue
+
+            prepared_data.append(
+                (plot_index, period, resampled, labels[original_index])
+            )
+
+        return ax, prepared_data
+
+    def plot_bar(
         self,
         periods: Sequence[CalendarPeriod],
         *,
@@ -607,57 +678,16 @@ class Series:
         -------
         matplotlib.axes.Axes
         """
-        if not PLOTTING_AVAILABLE:
-            raise ImportError(
-                "Plotting requires matplotlib. Install it with: pip install matplotlib"
-            )
-
-        import matplotlib.pyplot as plt
         from matplotlib.dates import date2num
 
-        # Validate inputs
-        if not periods:
-            raise ValueError("At least one period is required")
+        # Prepare plot data using helper
+        ax, prepared_data = self._prepare_multiperiod_plot(periods, agg, ax, labels)
 
-        if labels is not None and len(labels) != len(periods):
-            raise ValueError(
-                f"Number of labels ({len(labels)}) must match number of periods ({len(periods)})"
-            )
-
-        # Create axes if not provided
-        if ax is None:
-            _, ax = plt.subplots()
-
-        # Generate automatic labels if not provided
-        if labels is None:
-            period_names = {
-                "Y": "Yearly",
-                "M": "Monthly",
-                "W": "Weekly",
-                "D": "Daily",
-            }
-            labels = [
-                f"{period_names.get(period, period)} ({period})" for period in periods
-            ]
-
-        # Define period ordering (coarsest to finest) and default styling
-        period_order = {"Y": 0, "M": 1, "W": 2, "D": 3}
+        # Default styling for bars
         period_alpha = {"Y": 0.4, "M": 0.5, "W": 0.7, "D": 0.8}
 
-        # Sort periods by coarseness (widest bars first) with original indices
-        periods_with_indices = sorted(
-            enumerate(periods), key=lambda x: period_order.get(x[1], 999)
-        )
-
-        # Resample and plot each period
-        for plot_index, (original_index, period) in enumerate(periods_with_indices):
-            # Resample series for this period
-            resampled = self.aggregate(period, agg=agg)
-
-            # Skip if no data
-            if len(resampled) == 0:
-                continue
-
+        # Plot each period as bars
+        for plot_index, period, resampled, label in prepared_data:
             # Get timestamps and values
             timestamps = resampled.index
             values = resampled.values
@@ -720,9 +750,242 @@ class Series:
                 values,
                 width=widths,
                 align="edge",
-                label=labels[original_index],
+                label=label,
                 **bar_kwargs,
             )
+
+        # Add legend
+        ax.legend()
+
+        # Format x-axis as dates
+        ax.xaxis_date()
+
+        return ax
+
+    def plot_line(
+        self,
+        periods: Sequence[CalendarPeriod],
+        *,
+        agg: Agg = Agg.SUM,
+        ax: Axes | None = None,
+        labels: Optional[Sequence[str]] = None,
+        **kwargs: Any,
+    ) -> Axes:
+        """
+        Plot the series resampled at multiple time granularities as line plots.
+
+        Each period produces a separate resampled series displayed as a line.
+        Lines are layered with automatic styling for visual clarity.
+
+        Parameters
+        ----------
+        periods:
+            Sequence of resampling periods ("Y", "M", "W", "D").
+        agg:
+            Aggregation function to apply when resampling.
+        ax:
+            Existing matplotlib Axes to draw into. If None, create a new figure/axes.
+        labels:
+            Optional labels for each resampled series (same length as `periods`).
+            If None, automatic labels like "Daily (D)" are generated.
+        **kwargs:
+            Forwarded to matplotlib plot() calls. Useful for controlling appearance
+            (e.g., linewidth, linestyle, marker). Note: automatic alpha and zorder
+            are applied per period unless overridden.
+
+        Returns
+        -------
+        matplotlib.axes.Axes
+        """
+        # Prepare plot data using helper
+        ax, prepared_data = self._prepare_multiperiod_plot(periods, agg, ax, labels)
+
+        # Default styling for lines
+        period_alpha = {"Y": 0.6, "M": 0.7, "W": 0.85, "D": 1.0}
+        period_linewidth = {"Y": 3.0, "M": 2.5, "W": 2.0, "D": 1.5}
+
+        # Plot each period as a line
+        for plot_index, period, resampled, label in prepared_data:
+            # Get timestamps and values
+            timestamps = resampled.index
+            values = resampled.values
+
+            # Prepare kwargs for this series
+            line_kwargs = kwargs.copy()
+
+            # Apply automatic alpha if not specified
+            if "alpha" not in line_kwargs:
+                line_kwargs["alpha"] = period_alpha.get(period, 0.8)
+
+            # Apply automatic linewidth if not specified
+            if "linewidth" not in line_kwargs and "lw" not in line_kwargs:
+                line_kwargs["linewidth"] = period_linewidth.get(period, 2.0)
+
+            # Apply automatic zorder (finer granularity on top)
+            if "zorder" not in line_kwargs:
+                line_kwargs["zorder"] = plot_index + 1
+
+            # Plot line with appropriate label
+            ax.plot(timestamps, values, label=label, **line_kwargs)
+
+        # Add legend
+        ax.legend()
+
+        # Format x-axis as dates
+        ax.xaxis_date()
+
+        return ax
+
+    def plot_scatter(
+        self,
+        periods: Sequence[CalendarPeriod],
+        *,
+        agg: Agg = Agg.SUM,
+        ax: Axes | None = None,
+        labels: Optional[Sequence[str]] = None,
+        **kwargs: Any,
+    ) -> Axes:
+        """
+        Plot the series resampled at multiple time granularities as scatter plots.
+
+        Each period produces a separate resampled series displayed as scatter points.
+        Points are layered with automatic styling for visual clarity.
+
+        Parameters
+        ----------
+        periods:
+            Sequence of resampling periods ("Y", "M", "W", "D").
+        agg:
+            Aggregation function to apply when resampling.
+        ax:
+            Existing matplotlib Axes to draw into. If None, create a new figure/axes.
+        labels:
+            Optional labels for each resampled series (same length as `periods`).
+            If None, automatic labels like "Daily (D)" are generated.
+        **kwargs:
+            Forwarded to matplotlib scatter() calls. Useful for controlling appearance
+            (e.g., s (size), marker, edgecolors). Note: automatic alpha and zorder
+            are applied per period unless overridden.
+
+        Returns
+        -------
+        matplotlib.axes.Axes
+        """
+        # Prepare plot data using helper
+        ax, prepared_data = self._prepare_multiperiod_plot(periods, agg, ax, labels)
+
+        # Default styling for scatter
+        period_alpha = {"Y": 0.6, "M": 0.7, "W": 0.85, "D": 1.0}
+        period_size = {"Y": 200, "M": 150, "W": 100, "D": 50}
+
+        # Plot each period as scatter points
+        for plot_index, period, resampled, label in prepared_data:
+            # Get timestamps and values
+            timestamps = resampled.index
+            values = resampled.values
+
+            # Prepare kwargs for this series
+            scatter_kwargs = kwargs.copy()
+
+            # Apply automatic alpha if not specified
+            if "alpha" not in scatter_kwargs:
+                scatter_kwargs["alpha"] = period_alpha.get(period, 0.8)
+
+            # Apply automatic size if not specified
+            if "s" not in scatter_kwargs:
+                scatter_kwargs["s"] = period_size.get(period, 100)
+
+            # Apply automatic zorder (finer granularity on top)
+            if "zorder" not in scatter_kwargs:
+                scatter_kwargs["zorder"] = plot_index + 1
+
+            # Add edge colors for clarity if not specified
+            if "edgecolors" not in scatter_kwargs:
+                scatter_kwargs["edgecolors"] = "black"
+            if "linewidths" not in scatter_kwargs:
+                scatter_kwargs["linewidths"] = 0.5
+
+            # Plot scatter with appropriate label
+            ax.scatter(timestamps, values, label=label, **scatter_kwargs)
+
+        # Add legend
+        ax.legend()
+
+        # Format x-axis as dates
+        ax.xaxis_date()
+
+        return ax
+
+    def plot_step(
+        self,
+        periods: Sequence[CalendarPeriod],
+        *,
+        agg: Agg = Agg.SUM,
+        ax: Axes | None = None,
+        labels: Optional[Sequence[str]] = None,
+        **kwargs: Any,
+    ) -> Axes:
+        """
+        Plot the series resampled at multiple time granularities as step plots.
+
+        Each period produces a separate resampled series displayed as a step plot.
+        Step plots are useful for showing constant values between timestamps.
+        Steps are layered with automatic styling for visual clarity.
+
+        Parameters
+        ----------
+        periods:
+            Sequence of resampling periods ("Y", "M", "W", "D").
+        agg:
+            Aggregation function to apply when resampling.
+        ax:
+            Existing matplotlib Axes to draw into. If None, create a new figure/axes.
+        labels:
+            Optional labels for each resampled series (same length as `periods`).
+            If None, automatic labels like "Daily (D)" are generated.
+        **kwargs:
+            Forwarded to matplotlib step() calls. Useful for controlling appearance
+            (e.g., linewidth, linestyle, where). Note: automatic alpha and zorder
+            are applied per period unless overridden. Default where="post".
+
+        Returns
+        -------
+        matplotlib.axes.Axes
+        """
+        # Prepare plot data using helper
+        ax, prepared_data = self._prepare_multiperiod_plot(periods, agg, ax, labels)
+
+        # Default styling for step plots
+        period_alpha = {"Y": 0.6, "M": 0.7, "W": 0.85, "D": 1.0}
+        period_linewidth = {"Y": 3.0, "M": 2.5, "W": 2.0, "D": 1.5}
+
+        # Plot each period as a step plot
+        for plot_index, period, resampled, label in prepared_data:
+            # Get timestamps and values
+            timestamps = resampled.index
+            values = resampled.values
+
+            # Prepare kwargs for this series
+            step_kwargs = kwargs.copy()
+
+            # Apply automatic alpha if not specified
+            if "alpha" not in step_kwargs:
+                step_kwargs["alpha"] = period_alpha.get(period, 0.8)
+
+            # Apply automatic linewidth if not specified
+            if "linewidth" not in step_kwargs and "lw" not in step_kwargs:
+                step_kwargs["linewidth"] = period_linewidth.get(period, 2.0)
+
+            # Apply automatic zorder (finer granularity on top)
+            if "zorder" not in step_kwargs:
+                step_kwargs["zorder"] = plot_index + 1
+
+            # Default where="post" if not specified
+            if "where" not in step_kwargs:
+                step_kwargs["where"] = "post"
+
+            # Plot step with appropriate label
+            ax.step(timestamps, values, label=label, **step_kwargs)
 
         # Add legend
         ax.legend()

@@ -28,7 +28,7 @@ series = Series(data)
 # Plot with multiple bucket sizes overlapping
 fig, ax = plt.subplots(figsize=(12, 6))
 
-series.plot(
+series.plot_bar(
     periods=["D", "W", "M"],
     agg=Agg.SUM,
     ax=ax,
