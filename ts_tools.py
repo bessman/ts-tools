@@ -43,7 +43,6 @@ Timestamp = datetime
 TimeSeriesDict = Mapping[Timestamp, float]
 
 CalendarPeriod = Literal["Y", "M", "W", "D"]  # Year, Month, Week, Day
-FillMode = Literal["none", "ffill"] | float | int
 DuplicateMode = Literal["sum", "first", "last", "error"]
 
 # ---- Enums / configuration ----
@@ -538,94 +537,6 @@ class Series:
             return bucket + timedelta(days=1)
         else:
             raise ValueError(f"Unsupported period: {period}")
-
-    def _apply_fill(
-        self, data: dict[Timestamp, float], fill: FillMode, period: CalendarPeriod
-    ) -> dict[Timestamp, float]:
-        """Apply fill strategy to bucket data."""
-        if not data:
-            return data
-
-        # Sort buckets chronologically
-        sorted_buckets = sorted(data.items())
-        min_bucket = sorted_buckets[0][0]
-        max_bucket = sorted_buckets[-1][0]
-
-        # Generate all buckets in the range
-        all_buckets = []
-        current = min_bucket
-        while current <= max_bucket:
-            all_buckets.append(current)
-            # Move to next bucket
-            if period == "Y":
-                # Next year
-                current = datetime(current.year + 1, 1, 1, tzinfo=current.tzinfo)
-            elif period == "M":
-                # Next month
-                if current.month == 12:
-                    current = datetime(current.year + 1, 1, 1, tzinfo=current.tzinfo)
-                else:
-                    current = datetime(
-                        current.year, current.month + 1, 1, tzinfo=current.tzinfo
-                    )
-            elif period == "W":
-                # Next week
-                current = current + timedelta(days=7)
-            elif period == "D":
-                # Next day
-                current = current + timedelta(days=1)
-
-        # Fill missing buckets
-        result: dict[Timestamp, float] = {}
-        if isinstance(fill, (int, float)):
-            # Numeric fill: use the constant value for missing buckets
-            for bucket in all_buckets:
-                result[bucket] = data.get(bucket, float(fill))
-        elif fill == "ffill":
-            # Forward fill: propagate last seen value
-            last_value = None
-            for bucket in all_buckets:
-                if bucket in data:
-                    last_value = data[bucket]
-                    result[bucket] = last_value
-                elif last_value is not None:
-                    result[bucket] = last_value
-                # If no previous value exists, skip this bucket
-        else:
-            # Should not reach here, but return data as-is
-            result = data
-
-        return result
-
-    def fill(
-        self,
-        mode: FillMode,
-        *,
-        period: CalendarPeriod,
-    ) -> Series:
-        """
-        Add missing dates in a time series.
-
-        Parameters
-        ----------
-        mode:
-            How to add missing dates:
-            - "none": no filling, return series as-is.
-            - numeric (int or float): add missing dates with this constant value.
-            - "ffill": forward-fill from the last seen value.
-        period:
-            Period ("Y"/"M"/"W"/"D") used to determine spacing.
-
-        Returns
-        -------
-        Series:
-            A new series with added dates.
-        """
-        if mode == "none":
-            return Series(self._data, tz=self._tz)
-
-        result = self._apply_fill(self._data, mode, period)
-        return Series(result, tz=self._tz)
 
     def to_yearly(self, agg: Agg = Agg.SUM) -> Series:
         """Convenience alias for resample("Y", agg=...)."""
