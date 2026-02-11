@@ -85,7 +85,6 @@ class PlotOptions:
     title: Optional[str] = None
     ylabel: Optional[str] = None
     xlabel: Optional[str] = None
-    kind: Literal["line", "bar"] = "line"
     marker: Optional[str] = "o"
 
 
@@ -811,66 +810,6 @@ class Series:
 
     def plot(
         self,
-        *,
-        ax: Axes | None = None,
-        options: Optional[PlotOptions] = None,
-        **kwargs: Any,
-    ) -> Axes:
-        """
-        Plot the series using matplotlib.
-
-        Parameters
-        ----------
-        ax:
-            Existing matplotlib Axes to draw into. If None, create a new figure/axes.
-        options:
-            High-level plot options (title, labels, kind).
-        **kwargs:
-            Forwarded to matplotlib plotting call (e.g., linewidth).
-
-        Returns
-        -------
-        matplotlib.axes.Axes
-        """
-        if not PLOTTING_AVAILABLE:
-            raise ImportError(
-                "Plotting requires matplotlib. Install it with: pip install matplotlib"
-            )
-
-        import matplotlib.pyplot as plt
-
-        # Create axes if not provided
-        if ax is None:
-            _, ax = plt.subplots()
-
-        # Use default options if not provided
-        if options is None:
-            options = PlotOptions()
-
-        # Get data
-        x = self.index
-        y = self.values
-
-        # Plot based on kind
-        if options.kind == "line":
-            ax.plot(x, y, marker=options.marker, **kwargs)
-        elif options.kind == "bar":
-            ax.bar(x, y, **kwargs)
-        else:
-            raise ValueError(f"Unsupported plot kind: {options.kind}")
-
-        # Apply options
-        if options.title is not None:
-            ax.set_title(options.title)
-        if options.ylabel is not None:
-            ax.set_ylabel(options.ylabel)
-        if options.xlabel is not None:
-            ax.set_xlabel(options.xlabel)
-
-        return ax
-
-    def plot_buckets(
-        self,
         periods: Sequence[CalendarPeriod],
         *,
         agg: Agg = Agg.SUM,
@@ -895,8 +834,7 @@ class Series:
         ax:
             Existing matplotlib Axes to draw into. If None, create a new figure/axes.
         options:
-            High-level plot options (title, labels). The 'kind' field is ignored
-            (always creates bar charts).
+            High-level plot options (title, labels).
         labels:
             Optional labels for each resampled series (same length as `periods`).
             If None, automatic labels like "Daily (D)" are generated.
@@ -1079,121 +1017,3 @@ class Series:
             lines.append(f"{ts_str}    {value_str}")
 
         return "\n".join(lines)
-
-
-# ---- Free functions ----
-
-
-def plot_many(
-    series: Sequence[Series],
-    *,
-    labels: Optional[Sequence[str]] = None,
-    ax: Axes | None = None,
-    options: Optional[PlotOptions] = None,
-    **kwargs: Any,
-) -> Axes:
-    """
-    Plot multiple Series onto a single matplotlib Axes.
-
-    Parameters
-    ----------
-    series:
-        Sequence of Series to plot.
-    labels:
-        Optional labels (same length as `series`) used for legend entries.
-    ax:
-        Existing Axes or None to create a new one.
-    options:
-        Shared plot options (title/labels/kind). For kind="bar", creates grouped
-        bar charts with series displayed side-by-side. Missing timestamps are
-        filled with 0.
-    **kwargs:
-        Forwarded to underlying plot calls.
-
-    Returns
-    -------
-    matplotlib.axes.Axes
-    """
-    if not PLOTTING_AVAILABLE:
-        raise ImportError(
-            "Plotting requires matplotlib. Install it with: pip install matplotlib"
-        )
-
-    import matplotlib.pyplot as plt
-
-    # Validate inputs
-    if not series:
-        raise ValueError("At least one series is required")
-
-    if labels is not None and len(labels) != len(series):
-        raise ValueError(
-            f"Number of labels ({len(labels)}) must match number of series ({len(series)})"
-        )
-
-    # Create axes if not provided
-    if ax is None:
-        _, ax = plt.subplots()
-
-    # Use default options if not provided
-    if options is None:
-        options = PlotOptions()
-
-    # Plot each series
-    if options.kind == "line":
-        # Line plots: straightforward, just plot each series
-        for i, s in enumerate(series):
-            x = s.index
-            y = s.values
-            label = labels[i] if labels is not None else None
-            ax.plot(x, y, marker=options.marker, label=label, **kwargs)
-
-    elif options.kind == "bar":
-        # Bar plots: create grouped bars
-        import numpy as np
-        from matplotlib.dates import date2num
-
-        # Collect all unique timestamps across all series
-        all_timestamps = sorted(set(ts for s in series for ts in s.index))
-        n_series = len(series)
-
-        # Convert timestamps to matplotlib date numbers for positioning
-        x_base = date2num(all_timestamps)
-
-        # Calculate bar width in date units
-        if len(all_timestamps) > 1:
-            # Use the minimum gap between timestamps as reference
-            gaps = [x_base[i + 1] - x_base[i] for i in range(len(x_base) - 1)]
-            min_gap = min(gaps)
-            bar_width = min_gap * 0.8 / n_series
-        else:
-            # Single timestamp - use arbitrary width
-            bar_width = 0.8 / n_series
-
-        for i, s in enumerate(series):
-            # Map series data to all timestamps (missing values become 0)
-            data_dict = s.data
-            y = [data_dict.get(ts, 0.0) for ts in all_timestamps]
-
-            # Calculate x positions for this series (offset from base position)
-            x_offset = (i - n_series / 2 + 0.5) * bar_width
-            x_positions = x_base + x_offset
-
-            label = labels[i] if labels is not None else None
-            ax.bar(x_positions, y, bar_width, label=label, **kwargs)
-
-    else:
-        raise ValueError(f"Unsupported plot kind: {options.kind}")
-
-    # Apply shared options
-    if options.title is not None:
-        ax.set_title(options.title)
-    if options.ylabel is not None:
-        ax.set_ylabel(options.ylabel)
-    if options.xlabel is not None:
-        ax.set_xlabel(options.xlabel)
-
-    # Add legend if labels were provided
-    if labels is not None:
-        ax.legend()
-
-    return ax

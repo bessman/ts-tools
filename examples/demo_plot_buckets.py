@@ -1,4 +1,4 @@
-"""Demo of plot_buckets: overlapping bar charts at multiple time granularities."""
+"""Plotting demo: overlapping bar charts at multiple time granularities."""
 
 from datetime import datetime
 from ts_tools import Series, Agg
@@ -28,8 +28,8 @@ series = Series(data)
 # Plot with multiple bucket sizes overlapping
 fig, ax = plt.subplots(figsize=(12, 6))
 
-series.plot_buckets(
-    rules=["D", "W", "M"],
+series.plot(
+    periods=["D", "W", "M"],
     agg=Agg.SUM,
     ax=ax,
     options=None,
