@@ -143,8 +143,7 @@ class Series:
         tz: Optional[str] = None,
         on_duplicate: DuplicateMode = "sum",
     ) -> Series:
-        """
-        Load time series from JSON data.
+        """Load time series from JSON data.
 
         Expects JSON to be an array of objects with "timestamp" and "value" fields:
         [
@@ -281,8 +280,7 @@ class Series:
 
     @property
     def data(self) -> dict[Timestamp, float]:
-        """
-        A (shallow) copy of the underlying mapping.
+        """A (shallow) copy of the underlying mapping.
 
         Keys are timestamps. Values are floats.
         """
@@ -310,8 +308,7 @@ class Series:
     def filter(
         self, *, start: Optional[Timestamp] = None, end: Optional[Timestamp] = None
     ) -> Series:
-        """
-        Filter by inclusive time range.
+        """Filter by inclusive time range.
 
         Parameters
         ----------
@@ -354,26 +351,38 @@ class Series:
 
         return Series(clipped_data, tz=self._tz)
 
-    # ---- resampling / bucketing ----
+    # ---- aggregation / resampling ----
 
-    def resample(
+    def aggregate(
         self,
         period: CalendarPeriod,
         *,
         agg: Agg = Agg.SUM,
     ) -> Series:
-        """
-        Aggregate values into calendar buckets.
+        """Aggregate values into resampled buckets.
 
         Parameters
         ----------
         period:
-            "Y" year, "M" month, "W" week, "D" day.
+            Resampling period: "Y" year, "M" month, "W" week, "D" day.
         agg:
-            Aggregation to apply to values that fall within the same bucket.
-            Special aggregations:
-            - STREAK: For each bucket, count the number of preceding consecutive buckets.
-            - GAP: For each bucket, count the number of preceding missing buckets.
+            Aggregation method to apply:
+            - "sum":    Sum of values in the bucket.
+            - "mean":   Average of values in the bucket.
+            - "min":    Minimum value in the bucket.
+            - "max":    Maximum value in the bucket.
+            - "median": Median value in the bucket.
+            - "count":  Number of values in the bucket.
+            - "first":  First value in the bucket (chronologically).
+            - "last":   Last value in the bucket (chronologically).
+            - "streak": Count of consecutive non-empty buckets immediately
+                        before this one.
+            - "gap":    Count of consecutive empty buckets immediately before
+                        this one.
+            - "cumsum": Cumulative sum up to and including this bucket
+                        (requires exactly one value per bucket).
+            - "diff":   Difference from the previous bucket (requires exactly
+                        one value per bucket).
 
         Returns
         -------
@@ -382,7 +391,7 @@ class Series:
             - Y: Jan 1 00:00 of that year in the series timezone
             - M: first day 00:00 of that month
             - W (ISO): Monday 00:00 of that ISO week (week-year aware)
-            - D: day 00:00 of that day
+            - D: 00:00 of that day
         """
         # Group values by bucket
         buckets: dict[Timestamp, list[float]] = defaultdict(list)
@@ -549,16 +558,16 @@ class Series:
             raise ValueError(f"Unsupported period: {period}")
 
     def to_yearly(self, agg: Agg = Agg.SUM) -> Series:
-        """Convenience alias for resample("Y", agg=...)."""
-        return self.resample("Y", agg=agg)
+        """Convenience alias for aggregate("Y", agg=...)."""
+        return self.aggregate("Y", agg=agg)
 
     def to_monthly(self, agg: Agg = Agg.SUM) -> Series:
-        """Convenience alias for resample("M", agg=...)."""
-        return self.resample("M", agg=agg)
+        """Convenience alias for aggregate("M", agg=...)."""
+        return self.aggregate("M", agg=agg)
 
     def to_weekly(self, agg: Agg = Agg.SUM) -> Series:
-        """Convenience alias for resample("W", agg=...)."""
-        return self.resample("W", agg=agg)
+        """Convenience alias for aggregate("W", agg=...)."""
+        return self.aggregate("W", agg=agg)
 
     # ---- plotting ----
 
@@ -643,7 +652,7 @@ class Series:
         # Resample and plot each period
         for plot_index, (original_index, period) in enumerate(periods_with_indices):
             # Resample series for this period
-            resampled = self.resample(period, agg=agg)
+            resampled = self.aggregate(period, agg=agg)
 
             # Skip if no data
             if len(resampled) == 0:

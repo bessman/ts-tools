@@ -558,7 +558,7 @@ class TestFromJson:
             {"timestamp": "2024-02-05T12:00:00", "value": 30}
         ]"""
         series = Series.from_json(json_str)
-        monthly = series.resample("M", agg=Agg.SUM)
+        monthly = series.aggregate("M", agg=Agg.SUM)
 
         assert len(monthly) == 2
         assert monthly.data[datetime(2024, 1, 1)] == 30.0
@@ -650,7 +650,7 @@ class TestResample:
     def test_resample_yearly_sum(self, naive_data):
         """Test yearly resampling with sum aggregation."""
         series = Series(naive_data)
-        yearly = series.resample("Y", agg=Agg.SUM)
+        yearly = series.aggregate("Y", agg=Agg.SUM)
 
         assert len(yearly) == 1  # All data is from 2024
         # Should have one bucket: 2024-01-01
@@ -661,7 +661,7 @@ class TestResample:
     def test_resample_monthly_sum(self, naive_data):
         """Test monthly resampling with sum aggregation."""
         series = Series(naive_data)
-        monthly = series.resample("M", agg=Agg.SUM)
+        monthly = series.aggregate("M", agg=Agg.SUM)
 
         assert len(monthly) == 3  # Jan, Feb, Mar 2024
         assert monthly.data[datetime(2024, 1, 1)] == 30.0  # 10 + 20
@@ -671,7 +671,7 @@ class TestResample:
     def test_resample_weekly_sum(self, weekly_data):
         """Test weekly (ISO) resampling with sum aggregation."""
         series = Series(weekly_data)
-        weekly = series.resample("W", agg=Agg.SUM)
+        weekly = series.aggregate("W", agg=Agg.SUM)
 
         # Week 1 (Jan 1-7): 5 + 10 = 15
         # Week 2 (Jan 8-14): 15 + 20 = 35
@@ -691,7 +691,7 @@ class TestResample:
     def test_resample_mean(self, naive_data):
         """Test resampling with mean aggregation."""
         series = Series(naive_data)
-        monthly = series.resample("M", agg=Agg.MEAN)
+        monthly = series.aggregate("M", agg=Agg.MEAN)
 
         assert monthly.data[datetime(2024, 1, 1)] == 15.0  # (10 + 20) / 2
         assert monthly.data[datetime(2024, 2, 1)] == 20.0  # (15 + 25) / 2
@@ -700,8 +700,8 @@ class TestResample:
     def test_resample_min_max(self, naive_data):
         """Test resampling with min/max aggregations."""
         series = Series(naive_data)
-        monthly_min = series.resample("M", agg=Agg.MIN)
-        monthly_max = series.resample("M", agg=Agg.MAX)
+        monthly_min = series.aggregate("M", agg=Agg.MIN)
+        monthly_max = series.aggregate("M", agg=Agg.MAX)
 
         assert monthly_min.data[datetime(2024, 1, 1)] == 10.0
         assert monthly_max.data[datetime(2024, 1, 1)] == 20.0
@@ -719,14 +719,14 @@ class TestResample:
             datetime(2024, 1, 5): 5.0,
         }
         series = Series(data)
-        monthly = series.resample("M", agg=Agg.MEDIAN)
+        monthly = series.aggregate("M", agg=Agg.MEDIAN)
 
         assert monthly.data[datetime(2024, 1, 1)] == 3.0
 
     def test_resample_count(self, naive_data):
         """Test resampling with count aggregation."""
         series = Series(naive_data)
-        monthly = series.resample("M", agg=Agg.COUNT)
+        monthly = series.aggregate("M", agg=Agg.COUNT)
 
         assert monthly.data[datetime(2024, 1, 1)] == 2.0
         assert monthly.data[datetime(2024, 2, 1)] == 2.0
@@ -740,8 +740,8 @@ class TestResample:
             datetime(2024, 1, 25): 30.0,
         }
         series = Series(data)
-        monthly_first = series.resample("M", agg=Agg.FIRST)
-        monthly_last = series.resample("M", agg=Agg.LAST)
+        monthly_first = series.aggregate("M", agg=Agg.FIRST)
+        monthly_last = series.aggregate("M", agg=Agg.LAST)
 
         assert monthly_first.data[datetime(2024, 1, 1)] == 10.0
         assert monthly_last.data[datetime(2024, 1, 1)] == 30.0
@@ -755,7 +755,7 @@ class TestResample:
             datetime(2024, 2, 20, 14, 0, tzinfo=stockholm): 20.0,
         }
         series = Series(data, tz="Europe/Stockholm")
-        monthly = series.resample("M", agg=Agg.SUM)
+        monthly = series.aggregate("M", agg=Agg.SUM)
 
         # Bucket keys should be in Stockholm timezone
         jan_bucket = datetime(2024, 1, 1, tzinfo=stockholm)
@@ -767,7 +767,7 @@ class TestResample:
     def test_resample_empty_series(self):
         """Test resampling empty series."""
         series = Series({})
-        yearly = series.resample("Y", agg=Agg.SUM)
+        yearly = series.aggregate("Y", agg=Agg.SUM)
         assert len(yearly) == 0
 
 
@@ -786,7 +786,7 @@ class TestDiff:
             datetime(2024, 1, 4): 20.0,
         }
         series = Series(data)
-        diff = series.resample("D", agg=Agg.DIFF)
+        diff = series.aggregate("D", agg=Agg.DIFF)
 
         # First value is NaN, subsequent values are differences
         # NaN, 15-10=5, 18-15=3, 20-18=2
@@ -811,7 +811,7 @@ class TestDiff:
             datetime(2024, 1, 4): 5.0,
         }
         series = Series(data)
-        diff = series.resample("D", agg=Agg.DIFF)
+        diff = series.aggregate("D", agg=Agg.DIFF)
 
         # Should have negative differences
         # NaN, 15-20=-5, 10-15=-5, 5-10=-5
@@ -829,7 +829,7 @@ class TestDiff:
             datetime(2024, 1, 4): 5.0,
         }
         series = Series(data)
-        diff = series.resample("D", agg=Agg.DIFF)
+        diff = series.aggregate("D", agg=Agg.DIFF)
 
         # NaN, -5-(-10)=5, 0-(-5)=5, 5-0=5
         import math
@@ -846,7 +846,7 @@ class TestDiff:
             datetime(2024, 1, 4): 10.0,
         }
         series = Series(data)
-        diff = series.resample("D", agg=Agg.DIFF)
+        diff = series.aggregate("D", agg=Agg.DIFF)
 
         # All differences should be 0 (after first NaN)
         import math
@@ -857,7 +857,7 @@ class TestDiff:
     def test_diff_empty_series(self):
         """Test diff on empty series."""
         series = Series({})
-        diff = series.resample("D", agg=Agg.DIFF)
+        diff = series.aggregate("D", agg=Agg.DIFF)
 
         assert len(diff) == 0
         assert diff.index == []
@@ -867,7 +867,7 @@ class TestDiff:
         """Test diff on single value series."""
         data = {datetime(2024, 1, 1): 42.0}
         series = Series(data)
-        diff = series.resample("D", agg=Agg.DIFF)
+        diff = series.aggregate("D", agg=Agg.DIFF)
 
         # Should have one value: NaN
         assert len(diff) == 1
@@ -882,7 +882,7 @@ class TestDiff:
             datetime(2024, 1, 2): 25.0,
         }
         series = Series(data)
-        diff = series.resample("D", agg=Agg.DIFF)
+        diff = series.aggregate("D", agg=Agg.DIFF)
 
         # Should have two values: NaN and 15.0
         assert len(diff) == 2
@@ -901,7 +901,7 @@ class TestDiff:
         series = (
             Series(data, tz="Europe/Stockholm") if HAS_TIMEZONE_DB else Series(data)
         )
-        diff = series.resample("D", agg=Agg.DIFF)
+        diff = series.aggregate("D", agg=Agg.DIFF)
 
         assert diff.tz == series.tz
 
@@ -915,7 +915,7 @@ class TestDiff:
             datetime(2024, 1, 3, 10, 0, tzinfo=stockholm): 180.0,
         }
         series = Series(data, tz="Europe/Stockholm")
-        diff = series.resample("D", agg=Agg.DIFF)
+        diff = series.aggregate("D", agg=Agg.DIFF)
 
         # Verify timestamps maintain timezone
         for ts in diff.index:
@@ -934,7 +934,7 @@ class TestDiff:
             datetime(2024, 1, 3): 3.5,
         }
         series = Series(data)
-        diff = series.resample("D", agg=Agg.DIFF)
+        diff = series.aggregate("D", agg=Agg.DIFF)
 
         # Check approximate equality due to floating point (skip first NaN)
         expected_values = [1.2, 1.2]
@@ -951,7 +951,7 @@ class TestDiff:
             datetime(2024, 1, 2): 20.0,
         }
         series = Series(data)
-        diff = series.resample("D", agg=Agg.DIFF)
+        diff = series.aggregate("D", agg=Agg.DIFF)
 
         # Should be in chronological order
         expected_index = [
@@ -973,7 +973,7 @@ class TestDiff:
             datetime(2024, 1, 2): 20.0,
         }
         series = Series(data)
-        diff = series.resample("D", agg=Agg.DIFF)
+        diff = series.aggregate("D", agg=Agg.DIFF)
 
         # Should be different objects
         assert diff is not series
@@ -986,7 +986,7 @@ class TestDiff:
             datetime(2024, 1, 3): 1e10 + 2500,
         }
         series = Series(data)
-        diff = series.resample("D", agg=Agg.DIFF)
+        diff = series.aggregate("D", agg=Agg.DIFF)
 
         import math
 
@@ -1002,7 +1002,7 @@ class TestDiff:
             datetime(2024, 2, 15): 90.0,
         }
         series = Series(data)
-        diff = series.resample("D", agg=Agg.DIFF)
+        diff = series.aggregate("D", agg=Agg.DIFF)
 
         # Should be able to resample diff data further
         # Note: diff includes NaN values, so we need to handle that
@@ -1011,7 +1011,7 @@ class TestDiff:
         # Jan: 20, Feb: 20+40=60
         # Note: sum of NaN and numbers gives NaN in many implementations
         # So we just verify the structure works
-        monthly = diff.resample("M", agg=Agg.SUM)
+        monthly = diff.aggregate("M", agg=Agg.SUM)
         assert len(monthly) == 2
 
     def test_diff_with_gaps_in_time(self):
@@ -1023,7 +1023,7 @@ class TestDiff:
             datetime(2024, 2, 1): 50.0,  # 26 days later
         }
         series = Series(data)
-        diff = series.resample("D", agg=Agg.DIFF)
+        diff = series.aggregate("D", agg=Agg.DIFF)
 
         # With daily buckets, there will be gaps (zero values)
         # But differences are based on bucket values
@@ -1046,8 +1046,8 @@ class TestDiff:
         }
         series = Series(data)
         # First aggregate to monthly, then apply diff
-        monthly = series.resample("M", agg=Agg.SUM)
-        diff = monthly.resample("M", agg=Agg.DIFF)
+        monthly = series.aggregate("M", agg=Agg.SUM)
+        diff = monthly.aggregate("M", agg=Agg.DIFF)
 
         # Monthly buckets at: Jan 1, Feb 1, Mar 1, Apr 1
         # Differences: NaN, 150-100=50, 180-150=30, 200-180=20
@@ -1075,7 +1075,7 @@ class TestStreaksAndGaps:
             datetime(2024, 2, 5): 50.0,  # Monday, Week 6
         }
         series = Series(data)
-        result = series.resample("W", agg=Agg.STREAK)
+        result = series.aggregate("W", agg=Agg.STREAK)
 
         # Week 1: 0 (start of streak)
         # Week 2: 1 (1 preceding consecutive bucket)
@@ -1106,7 +1106,7 @@ class TestStreaksAndGaps:
             datetime(2024, 2, 5): 50.0,  # Monday, Week 6
         }
         series = Series(data)
-        result = series.resample("W", agg=Agg.GAP)
+        result = series.aggregate("W", agg=Agg.GAP)
 
         # Week 1: 0 (no preceding missing buckets)
         # Week 2: 0 (no gap before)
@@ -1134,7 +1134,7 @@ class TestStreaksAndGaps:
             datetime(2024, 1, 15): 30.0,  # Week 3
         }
         series = Series(data)
-        result = series.resample("W", agg=Agg.STREAK)
+        result = series.aggregate("W", agg=Agg.STREAK)
 
         week1 = datetime(2024, 1, 1)
         week2 = datetime(2024, 1, 8)
@@ -1152,7 +1152,7 @@ class TestStreaksAndGaps:
             datetime(2024, 1, 15): 30.0,  # Week 3
         }
         series = Series(data)
-        result = series.resample("W", agg=Agg.GAP)
+        result = series.aggregate("W", agg=Agg.GAP)
 
         week1 = datetime(2024, 1, 1)
         week2 = datetime(2024, 1, 8)
@@ -1165,14 +1165,14 @@ class TestStreaksAndGaps:
     def test_streak_empty_series(self):
         """Test streak on empty series."""
         series = Series({})
-        result = series.resample("W", agg=Agg.STREAK)
+        result = series.aggregate("W", agg=Agg.STREAK)
 
         assert len(result) == 0
 
     def test_gap_empty_series(self):
         """Test gap on empty series."""
         series = Series({})
-        result = series.resample("W", agg=Agg.GAP)
+        result = series.aggregate("W", agg=Agg.GAP)
 
         assert len(result) == 0
 
@@ -1180,7 +1180,7 @@ class TestStreaksAndGaps:
         """Test streak with single data point."""
         data = {datetime(2024, 1, 1): 10.0}
         series = Series(data)
-        result = series.resample("W", agg=Agg.STREAK)
+        result = series.aggregate("W", agg=Agg.STREAK)
 
         week1 = datetime(2024, 1, 1)
         assert result.data[week1] == 0.0
@@ -1189,7 +1189,7 @@ class TestStreaksAndGaps:
         """Test gap with single data point."""
         data = {datetime(2024, 1, 1): 10.0}
         series = Series(data)
-        result = series.resample("W", agg=Agg.GAP)
+        result = series.aggregate("W", agg=Agg.GAP)
 
         week1 = datetime(2024, 1, 1)
         assert result.data[week1] == 0.0
@@ -1205,7 +1205,7 @@ class TestStreaksAndGaps:
             datetime(2024, 6, 25): 50.0,  # June
         }
         series = Series(data)
-        result = series.resample("M", agg=Agg.STREAK)
+        result = series.aggregate("M", agg=Agg.STREAK)
 
         assert result.data[datetime(2024, 1, 1)] == 0.0
         assert result.data[datetime(2024, 2, 1)] == 1.0
@@ -1222,7 +1222,7 @@ class TestStreaksAndGaps:
             datetime(2024, 4, 10): 30.0,  # April
         }
         series = Series(data)
-        result = series.resample("M", agg=Agg.GAP)
+        result = series.aggregate("M", agg=Agg.GAP)
 
         assert result.data[datetime(2024, 1, 1)] == 0.0
         assert result.data[datetime(2024, 2, 1)] == 0.0
@@ -1237,7 +1237,7 @@ class TestStreaksAndGaps:
             datetime(2025, 1, 10): 30.0,  # 2025
         }
         series = Series(data)
-        result = series.resample("Y", agg=Agg.STREAK)
+        result = series.aggregate("Y", agg=Agg.STREAK)
 
         assert result.data[datetime(2022, 1, 1)] == 0.0
         assert result.data[datetime(2023, 1, 1)] == 1.0
@@ -1252,7 +1252,7 @@ class TestStreaksAndGaps:
             datetime(2025, 3, 10): 30.0,  # 2025
         }
         series = Series(data)
-        result = series.resample("Y", agg=Agg.GAP)
+        result = series.aggregate("Y", agg=Agg.GAP)
 
         assert result.data[datetime(2022, 1, 1)] == 0.0
         assert result.data[datetime(2023, 1, 1)] == 0.0
@@ -1269,7 +1269,7 @@ class TestStreaksAndGaps:
             datetime(2024, 1, 6, 16, 0): 50.0,
         }
         series = Series(data)
-        result = series.resample("D", agg=Agg.STREAK)
+        result = series.aggregate("D", agg=Agg.STREAK)
 
         assert result.data[datetime(2024, 1, 1)] == 0.0
         assert result.data[datetime(2024, 1, 2)] == 1.0
@@ -1287,7 +1287,7 @@ class TestStreaksAndGaps:
             datetime(2024, 1, 5, 11, 0): 40.0,
         }
         series = Series(data)
-        result = series.resample("D", agg=Agg.GAP)
+        result = series.aggregate("D", agg=Agg.GAP)
 
         assert result.data[datetime(2024, 1, 1)] == 0.0
         assert result.data[datetime(2024, 1, 2)] == 0.0
@@ -1306,7 +1306,7 @@ class TestStreaksAndGaps:
             datetime(2024, 2, 12): 50.0,  # Week 7
         }
         series = Series(data)
-        result = series.resample("W", agg=Agg.STREAK)
+        result = series.aggregate("W", agg=Agg.STREAK)
 
         assert result.data[datetime(2024, 1, 1)] == 0.0
         assert result.data[datetime(2024, 1, 8)] == 1.0
@@ -1325,7 +1325,7 @@ class TestStreaksAndGaps:
             datetime(2024, 2, 5): 40.0,  # Week 6
         }
         series = Series(data)
-        result = series.resample("W", agg=Agg.GAP)
+        result = series.aggregate("W", agg=Agg.GAP)
 
         assert result.data[datetime(2024, 1, 1)] == 0.0
         assert result.data[datetime(2024, 1, 8)] == 0.0
@@ -1339,7 +1339,7 @@ class TestStreaksAndGaps:
             datetime(2024, 1, 8): 20.0,  # Week 2
         }
         series = Series(data)
-        result = series.resample("W", agg=Agg.STREAK)
+        result = series.aggregate("W", agg=Agg.STREAK)
 
         assert result.data[datetime(2024, 1, 1)] == 0.0
         assert result.data[datetime(2024, 1, 8)] == 1.0
@@ -1351,7 +1351,7 @@ class TestStreaksAndGaps:
             datetime(2024, 1, 15): 20.0,  # Week 3
         }
         series = Series(data)
-        result = series.resample("W", agg=Agg.GAP)
+        result = series.aggregate("W", agg=Agg.GAP)
 
         assert result.data[datetime(2024, 1, 1)] == 0.0
         assert result.data[datetime(2024, 1, 15)] == 1.0  # 1 missing week
@@ -1366,7 +1366,7 @@ class TestStreaksAndGaps:
             datetime(2024, 1, 15, 10, 0, tzinfo=stockholm): 30.0,
         }
         series = Series(data, tz="Europe/Stockholm")
-        result = series.resample("W", agg=Agg.STREAK)
+        result = series.aggregate("W", agg=Agg.STREAK)
 
         week1 = datetime(2024, 1, 1, tzinfo=stockholm)
         week2 = datetime(2024, 1, 8, tzinfo=stockholm)
@@ -1385,7 +1385,7 @@ class TestStreaksAndGaps:
             datetime(2024, 1, 15, 10, 0, tzinfo=stockholm): 20.0,
         }
         series = Series(data, tz="Europe/Stockholm")
-        result = series.resample("W", agg=Agg.GAP)
+        result = series.aggregate("W", agg=Agg.GAP)
 
         week1 = datetime(2024, 1, 1, tzinfo=stockholm)
         week3 = datetime(2024, 1, 15, tzinfo=stockholm)
@@ -1402,7 +1402,7 @@ class TestStreaksAndGaps:
             datetime(2024, 6, 3): 30.0,  # Week 23
         }
         series = Series(data)
-        result = series.resample("W", agg=Agg.STREAK)
+        result = series.aggregate("W", agg=Agg.STREAK)
 
         assert result.data[datetime(2024, 1, 1)] == 0.0
         assert result.data[datetime(2024, 1, 8)] == 1.0
@@ -1417,7 +1417,7 @@ class TestStreaksAndGaps:
             datetime(2024, 6, 3): 30.0,  # Week 23
         }
         series = Series(data)
-        result = series.resample("W", agg=Agg.GAP)
+        result = series.aggregate("W", agg=Agg.GAP)
 
         # Week 23 should have 20 missing weeks (weeks 3-22)
         assert result.data[datetime(2024, 1, 1)] == 0.0
@@ -1433,7 +1433,7 @@ class TestStreaksAndGaps:
             datetime(2024, 1, 8): 20.0,
         }
         series = Series(data)
-        result = series.resample("W", agg=Agg.STREAK)
+        result = series.aggregate("W", agg=Agg.STREAK)
 
         assert isinstance(result, Series)
 
@@ -1444,7 +1444,7 @@ class TestStreaksAndGaps:
             datetime(2024, 1, 15): 20.0,
         }
         series = Series(data)
-        result = series.resample("W", agg=Agg.GAP)
+        result = series.aggregate("W", agg=Agg.GAP)
 
         assert isinstance(result, Series)
 
@@ -1463,7 +1463,7 @@ class TestEdgeCases:
         assert len(series) == 1
         assert series.values == [42.0]
 
-        monthly = series.resample("M", agg=Agg.SUM)
+        monthly = series.aggregate("M", agg=Agg.SUM)
         assert monthly.data[datetime(2024, 1, 1)] == 42.0
 
     def test_duplicate_timestamps(self):
@@ -1488,7 +1488,7 @@ class TestEdgeCases:
             datetime(2025, 1, 6): 30.0,  # Mon, Week 2 of 2025
         }
         series = Series(data)
-        weekly = series.resample("W", agg=Agg.SUM)
+        weekly = series.aggregate("W", agg=Agg.SUM)
 
         # Both Dec 30 and Jan 5 should be in same ISO week
         # Should result in 2 buckets
@@ -1518,7 +1518,7 @@ class TestIntegration:
         series = Series(data, tz="Europe/Stockholm")
 
         # Both should be in February when bucketed in Stockholm time
-        monthly = series.resample("M", agg=Agg.SUM)
+        monthly = series.aggregate("M", agg=Agg.SUM)
 
         # The bucket key should be Feb 1 in Stockholm
         stockholm = ZoneInfo("Europe/Stockholm")
@@ -1530,8 +1530,8 @@ class TestIntegration:
     def test_chain_multiple_resamples(self, naive_data):
         """Test chaining resamples (month -> year)."""
         series = Series(naive_data)
-        monthly = series.resample("M", agg=Agg.SUM)
-        yearly = monthly.resample("Y", agg=Agg.SUM)
+        monthly = series.aggregate("M", agg=Agg.SUM)
+        yearly = monthly.aggregate("Y", agg=Agg.SUM)
 
         # Should aggregate all monthly buckets into yearly
         assert len(yearly) == 1
@@ -1541,9 +1541,9 @@ class TestIntegration:
         """Test different aggregations on same series."""
         series = Series(naive_data)
 
-        sum_result = series.resample("M", agg=Agg.SUM)
-        mean_result = series.resample("M", agg=Agg.MEAN)
-        count_result = series.resample("M", agg=Agg.COUNT)
+        sum_result = series.aggregate("M", agg=Agg.SUM)
+        mean_result = series.aggregate("M", agg=Agg.MEAN)
+        count_result = series.aggregate("M", agg=Agg.COUNT)
 
         # Verify relationships
         for ts in sum_result.index:
@@ -1583,10 +1583,10 @@ class TestTypeHandling:
         }
         series = Series(data)
 
-        monthly = series.resample("M", agg=Agg.SUM)
+        monthly = series.aggregate("M", agg=Agg.SUM)
         assert monthly.data[datetime(2024, 1, 1)] == 5.0  # -10 + 20 + -5
 
-        min_result = series.resample("M", agg=Agg.MIN)
+        min_result = series.aggregate("M", agg=Agg.MIN)
         assert min_result.data[datetime(2024, 1, 1)] == -10.0
 
     def test_zero_values(self):
@@ -1597,10 +1597,10 @@ class TestTypeHandling:
         }
         series = Series(data)
 
-        monthly = series.resample("M", agg=Agg.SUM)
+        monthly = series.aggregate("M", agg=Agg.SUM)
         assert monthly.data[datetime(2024, 1, 1)] == 0.0
 
-        mean_result = series.resample("M", agg=Agg.MEAN)
+        mean_result = series.aggregate("M", agg=Agg.MEAN)
         assert mean_result.data[datetime(2024, 1, 1)] == 0.0
 
 
@@ -1619,7 +1619,7 @@ class TestCumsum:
             datetime(2024, 1, 4): 4.0,
         }
         series = Series(data)
-        cumsum = series.resample("D", agg=Agg.CUMSUM)
+        cumsum = series.aggregate("D", agg=Agg.CUMSUM)
 
         expected = [1.0, 3.0, 6.0, 10.0]
         assert cumsum.values == expected
@@ -1634,7 +1634,7 @@ class TestCumsum:
             datetime(2024, 1, 4): 5.0,
         }
         series = Series(data)
-        cumsum = series.resample("D", agg=Agg.CUMSUM)
+        cumsum = series.aggregate("D", agg=Agg.CUMSUM)
 
         expected = [10.0, 7.0, 5.0, 10.0]
         assert cumsum.values == expected
@@ -1642,7 +1642,7 @@ class TestCumsum:
     def test_cumsum_empty_series(self):
         """Test cumulative sum of empty series."""
         series = Series({})
-        cumsum = series.resample("D", agg=Agg.CUMSUM)
+        cumsum = series.aggregate("D", agg=Agg.CUMSUM)
 
         assert len(cumsum) == 0
         assert cumsum.values == []
@@ -1651,7 +1651,7 @@ class TestCumsum:
         """Test cumulative sum with single value."""
         data = {datetime(2024, 1, 1): 42.0}
         series = Series(data)
-        cumsum = series.resample("D", agg=Agg.CUMSUM)
+        cumsum = series.aggregate("D", agg=Agg.CUMSUM)
 
         assert cumsum.values == [42.0]
 
@@ -1664,7 +1664,7 @@ class TestCumsum:
             datetime(2024, 1, 4): 3.0,
         }
         series = Series(data)
-        cumsum = series.resample("D", agg=Agg.CUMSUM)
+        cumsum = series.aggregate("D", agg=Agg.CUMSUM)
 
         expected = [5.0, 5.0, 5.0, 8.0]
         assert cumsum.values == expected
@@ -1679,7 +1679,7 @@ class TestCumsum:
             datetime(2024, 1, 3, 10, 0, tzinfo=stockholm): 30.0,
         }
         series = Series(data, tz="Europe/Stockholm")
-        cumsum = series.resample("D", agg=Agg.CUMSUM)
+        cumsum = series.aggregate("D", agg=Agg.CUMSUM)
 
         assert cumsum.tz == "Europe/Stockholm"
         assert cumsum.values == [10.0, 30.0, 60.0]
@@ -1695,7 +1695,7 @@ class TestCumsum:
             datetime(2024, 1, 3, 9, 45): 3.0,
         }
         series = Series(data)
-        cumsum = series.resample("D", agg=Agg.CUMSUM)
+        cumsum = series.aggregate("D", agg=Agg.CUMSUM)
 
         # Timestamps should be bucket start times (midnight)
         expected_index = [
@@ -1713,7 +1713,7 @@ class TestCumsum:
             datetime(2024, 1, 3): 0.3,
         }
         series = Series(data)
-        cumsum = series.resample("D", agg=Agg.CUMSUM)
+        cumsum = series.aggregate("D", agg=Agg.CUMSUM)
 
         # Check approximate equality due to floating point
         expected = [0.1, 0.3, 0.6]
@@ -2149,6 +2149,6 @@ class TestClip:
         clipped = series.clip(min=10.0, max=40.0)
 
         # Should be able to resample clipped data
-        monthly = clipped.resample("M", agg=Agg.SUM)
+        monthly = clipped.aggregate("M", agg=Agg.SUM)
         # Sum of clipped values: 10 + 40 + 30 = 80
         assert monthly.data[datetime(2024, 1, 1)] == 80.0
