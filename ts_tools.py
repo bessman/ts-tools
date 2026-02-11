@@ -53,7 +53,7 @@ else:
 Timestamp = datetime
 TimeSeriesDict = Mapping[Timestamp, float]
 
-Rule = Literal["Y", "M", "W", "D"]  # Year, Month, Week, Day
+CalendarPeriod = Literal["Y", "M", "W", "D"]  # Year, Month, Week, Day
 FillMode = Literal["none", "ffill"] | float | int
 DuplicateMode = Literal["sum", "first", "last", "error"]
 
@@ -382,7 +382,7 @@ class Series:
 
     def resample(
         self,
-        rule: Rule,
+        period: CalendarPeriod,
         *,
         agg: Agg = Agg.SUM,
     ) -> Series:
@@ -391,7 +391,7 @@ class Series:
 
         Parameters
         ----------
-        rule:
+        period:
             "Y" year, "M" month, "W" week, "D" day.
         agg:
             Aggregation to apply to values that fall within the same bucket.
@@ -409,7 +409,7 @@ class Series:
         buckets: dict[Timestamp, list[float]] = defaultdict(list)
 
         for ts, value in self._sorted_items:
-            bucket_key = self._get_bucket_key(ts, rule)
+            bucket_key = self._get_bucket_key(ts, period)
             buckets[bucket_key].append(value)
 
         # Apply aggregation
@@ -434,17 +434,17 @@ class Series:
 
         return Series(result, tz=self._tz)
 
-    def _get_bucket_key(self, ts: Timestamp, rule: Rule) -> Timestamp:
-        """Compute bucket start timestamp for a given timestamp and rule."""
+    def _get_bucket_key(self, ts: Timestamp, period: CalendarPeriod) -> Timestamp:
+        """Compute bucket start timestamp for a given timestamp and period."""
         tz_info = ts.tzinfo
 
-        if rule == "Y":
+        if period == "Y":
             # Year: Jan 1 00:00 of that year
             return datetime(ts.year, 1, 1, tzinfo=tz_info)
-        elif rule == "M":
+        elif period == "M":
             # Month: first day 00:00 of that month
             return datetime(ts.year, ts.month, 1, tzinfo=tz_info)
-        elif rule == "W":
+        elif period == "W":
             # Get ISO calendar (year, week, day_of_week)
             iso_year, iso_week, _ = ts.isocalendar()
             # Find the Monday of that ISO week
@@ -457,14 +457,14 @@ class Series:
             # Add weeks to get to the target week
             target_monday = week_1_monday + timedelta(weeks=iso_week - 1)
             return target_monday
-        elif rule == "D":
+        elif period == "D":
             # Day: 00:00 of that day
             return datetime(ts.year, ts.month, ts.day, tzinfo=tz_info)
         else:
-            raise ValueError(f"Unsupported rule: {rule}")
+            raise ValueError(f"Unsupported period: {period}")
 
     def _apply_fill(
-        self, data: dict[Timestamp, float], fill: FillMode, rule: Rule
+        self, data: dict[Timestamp, float], fill: FillMode, period: CalendarPeriod
     ) -> dict[Timestamp, float]:
         """Apply fill strategy to bucket data."""
         if not data:
@@ -481,10 +481,10 @@ class Series:
         while current <= max_bucket:
             all_buckets.append(current)
             # Move to next bucket
-            if rule == "Y":
+            if period == "Y":
                 # Next year
                 current = datetime(current.year + 1, 1, 1, tzinfo=current.tzinfo)
-            elif rule == "M":
+            elif period == "M":
                 # Next month
                 if current.month == 12:
                     current = datetime(current.year + 1, 1, 1, tzinfo=current.tzinfo)
@@ -492,10 +492,10 @@ class Series:
                     current = datetime(
                         current.year, current.month + 1, 1, tzinfo=current.tzinfo
                     )
-            elif rule == "W":
+            elif period == "W":
                 # Next week
                 current = current + timedelta(days=7)
-            elif rule == "D":
+            elif period == "D":
                 # Next day
                 current = current + timedelta(days=1)
 
@@ -525,7 +525,7 @@ class Series:
         self,
         mode: FillMode,
         *,
-        rule: Rule,
+        period: CalendarPeriod,
     ) -> Series:
         """
         Add missing dates in a time series.
@@ -537,8 +537,8 @@ class Series:
             - "none": no filling, return series as-is.
             - numeric (int or float): add missing dates with this constant value.
             - "ffill": forward-fill from the last seen value.
-        rule:
-            Rule ("Y"/"M"/"W"/"D") used to determine spacing.
+        period:
+            Period ("Y"/"M"/"W"/"D") used to determine spacing.
 
         Returns
         -------
@@ -548,7 +548,7 @@ class Series:
         if mode == "none":
             return Series(self._data, tz=self._tz)
 
-        result = self._apply_fill(self._data, mode, rule)
+        result = self._apply_fill(self._data, mode, period)
         return Series(result, tz=self._tz)
 
     def to_yearly(self, agg: Agg = Agg.SUM) -> Series:
@@ -565,7 +565,9 @@ class Series:
 
     # ---- transforms: cumsum / diff ----
 
-    def cumsum(self, *, start: float = 0.0, by: Optional[Rule] = None) -> Series:
+    def cumsum(
+        self, *, start: float = 0.0, by: Optional[CalendarPeriod] = None
+    ) -> Series:
         """
         Cumulative sum over time.
 
@@ -652,17 +654,17 @@ class Series:
 
     # ---- Data frequency statistics ----
 
-    def streaks(self, rule: Rule) -> tuple[timedelta, ...]:
+    def streaks(self, period: CalendarPeriod) -> tuple[timedelta, ...]:
         """
-        Calculate periods of consecutive data presence for the given rule.
+        Calculate periods of consecutive data presence for the given period.
 
         Timedeltas are computed from actual timestamps in the original data,
         not from resampled bucket boundaries.
 
         Parameters
         ----------
-        rule:
-            Resampling rule ("Y", "M", "W", "D") to determine bucket granularity.
+        period:
+            Resampling period ("Y", "M", "W", "D") to determine bucket granularity.
 
         Returns
         -------
@@ -684,7 +686,7 @@ class Series:
         # Build a map from bucket to original timestamps in that bucket
         bucket_to_timestamps: dict[Timestamp, list[Timestamp]] = defaultdict(list)
         for ts in self.index:
-            bucket_key = self._get_bucket_key(ts, rule)
+            bucket_key = self._get_bucket_key(ts, period)
             bucket_to_timestamps[bucket_key].append(ts)
 
         # Sort buckets
@@ -699,7 +701,7 @@ class Series:
         for i in range(1, len(sorted_buckets)):
             current_bucket = sorted_buckets[i]
             prev_bucket = sorted_buckets[i - 1]
-            expected_next = self._next_bucket(prev_bucket, rule)
+            expected_next = self._next_bucket(prev_bucket, period)
 
             if current_bucket == expected_next:
                 # Continue the streak
@@ -726,17 +728,17 @@ class Series:
 
         return tuple(streaks_list)
 
-    def gaps(self, rule: Rule) -> tuple[timedelta, ...]:
+    def gaps(self, period: CalendarPeriod) -> tuple[timedelta, ...]:
         """
-        Calculate periods of missing data for the given rule.
+        Calculate periods of missing data for the given period.
 
         Timedeltas are computed from actual timestamps in the original data,
         not from resampled bucket boundaries.
 
         Parameters
         ----------
-        rule:
-            Resampling rule ("Y", "M", "W", "D") to determine bucket granularity.
+        period:
+            Resampling period ("Y", "M", "W", "D") to determine bucket granularity.
 
         Returns
         -------
@@ -758,7 +760,7 @@ class Series:
         # Build a map from bucket to original timestamps in that bucket
         bucket_to_timestamps: dict[Timestamp, list[Timestamp]] = defaultdict(list)
         for ts in self.index:
-            bucket_key = self._get_bucket_key(ts, rule)
+            bucket_key = self._get_bucket_key(ts, period)
             bucket_to_timestamps[bucket_key].append(ts)
 
         # Sort buckets
@@ -773,7 +775,7 @@ class Series:
         for i in range(len(sorted_buckets) - 1):
             current_bucket = sorted_buckets[i]
             next_bucket = sorted_buckets[i + 1]
-            expected_next = self._next_bucket(current_bucket, rule)
+            expected_next = self._next_bucket(current_bucket, period)
 
             # If next data bucket is not consecutive, there's a gap
             if next_bucket != expected_next:
@@ -785,25 +787,25 @@ class Series:
 
         return tuple(gaps_list)
 
-    def _next_bucket(self, bucket: Timestamp, rule: Rule) -> Timestamp:
-        """Calculate the next bucket timestamp given a current bucket and rule."""
-        if rule == "Y":
+    def _next_bucket(self, bucket: Timestamp, period: CalendarPeriod) -> Timestamp:
+        """Calculate the next bucket timestamp given a current bucket and period."""
+        if period == "Y":
             # Next year
             return datetime(bucket.year + 1, 1, 1, tzinfo=bucket.tzinfo)
-        elif rule == "M":
+        elif period == "M":
             # Next month
             if bucket.month == 12:
                 return datetime(bucket.year + 1, 1, 1, tzinfo=bucket.tzinfo)
             else:
                 return datetime(bucket.year, bucket.month + 1, 1, tzinfo=bucket.tzinfo)
-        elif rule == "W":
+        elif period == "W":
             # Next week (7 days later)
             return bucket + timedelta(days=7)
-        elif rule == "D":
+        elif period == "D":
             # Next day
             return bucket + timedelta(days=1)
         else:
-            raise ValueError(f"Unsupported rule: {rule}")
+            raise ValueError(f"Unsupported period: {period}")
 
     # ---- plotting ----
 
@@ -869,7 +871,7 @@ class Series:
 
     def plot_buckets(
         self,
-        rules: Sequence[Rule],
+        periods: Sequence[CalendarPeriod],
         *,
         agg: Agg = Agg.SUM,
         ax: Axes | None = None,
@@ -880,14 +882,14 @@ class Series:
         """
         Plot the series resampled at multiple time granularities as overlapping bars.
 
-        Each rule produces a separate resampled series displayed as bars with widths
+        Each period produces a separate resampled series displayed as bars with widths
         matching the actual time period (1 day, 7 days, variable months/years).
         Bars overlap with transparency and z-ordering for visual clarity.
 
         Parameters
         ----------
-        rules:
-            Sequence of resampling rules ("Y", "M", "W", "D").
+        periods:
+            Sequence of resampling periods ("Y", "M", "W", "D").
         agg:
             Aggregation function to apply when resampling.
         ax:
@@ -896,12 +898,12 @@ class Series:
             High-level plot options (title, labels). The 'kind' field is ignored
             (always creates bar charts).
         labels:
-            Optional labels for each resampled series (same length as `rules`).
+            Optional labels for each resampled series (same length as `periods`).
             If None, automatic labels like "Daily (D)" are generated.
         **kwargs:
             Forwarded to matplotlib bar() calls. Useful for controlling appearance
             (e.g., alpha, edgecolor). Note: automatic alpha and zorder are applied
-            per rule unless overridden.
+            per period unless overridden.
 
         Returns
         -------
@@ -916,12 +918,12 @@ class Series:
         from matplotlib.dates import date2num
 
         # Validate inputs
-        if not rules:
-            raise ValueError("At least one rule is required")
+        if not periods:
+            raise ValueError("At least one period is required")
 
-        if labels is not None and len(labels) != len(rules):
+        if labels is not None and len(labels) != len(periods):
             raise ValueError(
-                f"Number of labels ({len(labels)}) must match number of rules ({len(rules)})"
+                f"Number of labels ({len(labels)}) must match number of periods ({len(periods)})"
             )
 
         # Create axes if not provided
@@ -934,27 +936,29 @@ class Series:
 
         # Generate automatic labels if not provided
         if labels is None:
-            rule_names = {
+            period_names = {
                 "Y": "Yearly",
                 "M": "Monthly",
                 "W": "Weekly",
                 "D": "Daily",
             }
-            labels = [f"{rule_names.get(rule, rule)} ({rule})" for rule in rules]
+            labels = [
+                f"{period_names.get(period, period)} ({period})" for period in periods
+            ]
 
-        # Define rule ordering (coarsest to finest) and default styling
-        rule_order = {"Y": 0, "M": 1, "W": 2, "D": 3}
-        rule_alpha = {"Y": 0.4, "M": 0.5, "W": 0.7, "D": 0.8}
+        # Define period ordering (coarsest to finest) and default styling
+        period_order = {"Y": 0, "M": 1, "W": 2, "D": 3}
+        period_alpha = {"Y": 0.4, "M": 0.5, "W": 0.7, "D": 0.8}
 
-        # Sort rules by coarseness (widest bars first) with original indices
-        rules_with_indices = sorted(
-            enumerate(rules), key=lambda x: rule_order.get(x[1], 999)
+        # Sort periods by coarseness (widest bars first) with original indices
+        periods_with_indices = sorted(
+            enumerate(periods), key=lambda x: period_order.get(x[1], 999)
         )
 
-        # Resample and plot each rule
-        for plot_index, (original_index, rule) in enumerate(rules_with_indices):
-            # Resample series for this rule
-            resampled = self.resample(rule, agg=agg)
+        # Resample and plot each period
+        for plot_index, (original_index, period) in enumerate(periods_with_indices):
+            # Resample series for this period
+            resampled = self.resample(period, agg=agg)
 
             # Skip if no data
             if len(resampled) == 0:
@@ -967,19 +971,19 @@ class Series:
             # Convert timestamps to matplotlib date numbers
             x_positions = date2num(timestamps)
 
-            # Calculate bar widths for this rule
-            if rule == "D":
+            # Calculate bar widths for this period
+            if period == "D":
                 # Fixed width: 1 day
                 widths = [1.0] * len(timestamps)
-            elif rule == "W":
+            elif period == "W":
                 # Fixed width: 7 days
                 widths = [7.0] * len(timestamps)
-            elif rule in ("M", "Y"):
+            elif period in ("M", "Y"):
                 # Variable width: calculate actual duration of each bucket
                 widths = []
                 for i, ts in enumerate(timestamps):
                     # Calculate next bucket boundary
-                    if rule == "M":
+                    if period == "M":
                         # Next month
                         if ts.month == 12:
                             next_ts = datetime(ts.year + 1, 1, 1, tzinfo=ts.tzinfo)
@@ -987,7 +991,7 @@ class Series:
                             next_ts = datetime(
                                 ts.year, ts.month + 1, 1, tzinfo=ts.tzinfo
                             )
-                    else:  # rule == "Y"
+                    else:  # period == "Y"
                         # Next year
                         next_ts = datetime(ts.year + 1, 1, 1, tzinfo=ts.tzinfo)
 
@@ -995,7 +999,7 @@ class Series:
                     duration = (next_ts - ts).days
                     widths.append(float(duration))
             else:
-                # Fallback for unknown rules
+                # Fallback for unknown periods
                 widths = [1.0] * len(timestamps)
 
             # Prepare kwargs for this series
@@ -1003,7 +1007,7 @@ class Series:
 
             # Apply automatic alpha if not specified
             if "alpha" not in bar_kwargs:
-                bar_kwargs["alpha"] = rule_alpha.get(rule, 0.6)
+                bar_kwargs["alpha"] = period_alpha.get(period, 0.6)
 
             # Apply automatic zorder (finer granularity on top)
             if "zorder" not in bar_kwargs:
