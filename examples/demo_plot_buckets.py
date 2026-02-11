@@ -32,7 +32,6 @@ series.plot(
     periods=["D", "W", "M"],
     agg=Agg.SUM,
     ax=ax,
-    options=None,
 )
 
 plt.title("Overlapping Bar Charts: Daily, Weekly, and Monthly Aggregations")

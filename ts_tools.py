@@ -65,21 +65,6 @@ class Agg(str, Enum):
     DIFF = "diff"
 
 
-@dataclass(frozen=True, slots=True)
-class PlotOptions:
-    """
-    Options controlling plotting behavior.
-
-    This is intentionally minimal; callers can also pass arbitrary kwargs that are
-    forwarded to the underlying matplotlib call.
-    """
-
-    title: Optional[str] = None
-    ylabel: Optional[str] = None
-    xlabel: Optional[str] = None
-    marker: Optional[str] = "o"
-
-
 # ---- Series ----
 
 
@@ -583,7 +568,6 @@ class Series:
         *,
         agg: Agg = Agg.SUM,
         ax: Axes | None = None,
-        options: Optional[PlotOptions] = None,
         labels: Optional[Sequence[str]] = None,
         **kwargs: Any,
     ) -> Axes:
@@ -602,8 +586,6 @@ class Series:
             Aggregation function to apply when resampling.
         ax:
             Existing matplotlib Axes to draw into. If None, create a new figure/axes.
-        options:
-            High-level plot options (title, labels).
         labels:
             Optional labels for each resampled series (same length as `periods`).
             If None, automatic labels like "Daily (D)" are generated.
@@ -636,10 +618,6 @@ class Series:
         # Create axes if not provided
         if ax is None:
             _, ax = plt.subplots()
-
-        # Use default options if not provided
-        if options is None:
-            options = PlotOptions()
 
         # Generate automatic labels if not provided
         if labels is None:
@@ -736,14 +714,6 @@ class Series:
                 label=labels[original_index],
                 **bar_kwargs,
             )
-
-        # Apply options
-        if options.title is not None:
-            ax.set_title(options.title)
-        if options.ylabel is not None:
-            ax.set_ylabel(options.ylabel)
-        if options.xlabel is not None:
-            ax.set_xlabel(options.xlabel)
 
         # Add legend
         ax.legend()

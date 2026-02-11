@@ -9,8 +9,6 @@ from io import StringIO
 from ts_tools import (
     Series,
     Agg,
-    PlotOptions,
-    PLOTTING_AVAILABLE,
 )
 
 # Check if IANA timezone database is available
