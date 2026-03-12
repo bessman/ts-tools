@@ -615,9 +615,7 @@ class Series:
                 "W": "Weekly",
                 "D": "Daily",
             }
-            labels = [
-                f"{period_names.get(period, period)} ({period})" for period in periods
-            ]
+            labels = [f"{period_names.get(period, period)}" for period in periods]
 
         # Define period ordering (coarsest to finest)
         period_order = {"Y": 0, "M": 1, "W": 2, "D": 3}
