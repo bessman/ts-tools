@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Any, Callable, Optional, Sequence, TYPE_CHECKING
+from typing import Any, Optional, Sequence, TYPE_CHECKING
 
 from .types import Agg, CalendarPeriod
 
@@ -219,7 +219,7 @@ def _execute_multiperiod_plot(
         values = resampled.values
 
         # Convert timestamps to matplotlib date numbers
-        x_positions = date2num(timestamps)
+        x_positions = date2num(timestamps)  # type: ignore[no-untyped-call]
 
         # Prepare kwargs for this series
         plot_kwargs = kwargs.copy()
