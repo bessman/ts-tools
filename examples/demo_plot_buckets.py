@@ -1,7 +1,7 @@
 """Plotting demo: overlapping bar charts at multiple time granularities."""
 
 from datetime import datetime
-from ts_tools import Series, Agg
+from ts_tools.series import Series, Agg
 import matplotlib.pyplot as plt
 
 # Create sample data: daily measurements over 3 months
@@ -28,7 +28,7 @@ series = Series(data)
 # Plot with multiple bucket sizes overlapping
 fig, ax = plt.subplots(figsize=(12, 6))
 
-series.plot_bar(
+axes = series.plot_bar(
     periods=["D", "W", "M"],
     agg=Agg.SUM,
     ax=ax,

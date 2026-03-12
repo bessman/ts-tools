@@ -95,8 +95,9 @@ class SeriesPlottingMixin:
         agg: Agg = Agg.SUM,
         ax: Axes | None = None,
         labels: Optional[Sequence[str]] = None,
+        reuse_y: bool = True,
         **kwargs: Any,
-    ) -> Axes:
+    ) -> list[Axes]:
         """
         Plot the series resampled at multiple time granularities as overlapping bars.
 
@@ -115,6 +116,9 @@ class SeriesPlottingMixin:
         labels:
             Optional labels for each resampled series (same length as `periods`).
             If None, automatic labels like "Daily (D)" are generated.
+        reuse_y:
+            If True (default), reuse the existing y-axis. If False, create a secondary
+            y-axis via twinx(). Useful for displaying data with different scales.
         **kwargs:
             Forwarded to matplotlib bar() calls. Useful for controlling appearance
             (e.g., alpha, edgecolor). Note: automatic alpha and zorder are applied
@@ -122,12 +126,21 @@ class SeriesPlottingMixin:
 
         Returns
         -------
-        matplotlib.axes.Axes
+        list[matplotlib.axes.Axes]
+            List of axes used. [ax] if reuse_y=True, [ax, ax_secondary] if False.
         """
         from matplotlib.dates import date2num
 
         # Prepare plot data using helper
         ax, prepared_data = self._prepare_multiperiod_plot(periods, agg, ax, labels)
+
+        # Create secondary axis if requested
+        if not reuse_y:
+            ax_secondary = ax.twinx()
+            target_ax = ax_secondary
+        else:
+            ax_secondary = None
+            target_ax = ax
 
         # Default styling for bars
         period_alpha = {"Y": 0.4, "M": 0.5, "W": 0.7, "D": 0.8}
@@ -191,7 +204,7 @@ class SeriesPlottingMixin:
 
             # Plot bars with appropriate label
             # Use align='edge' so bars start at x_positions instead of being centered
-            ax.bar(
+            target_ax.bar(
                 x_positions,
                 values,
                 width=widths,
@@ -200,13 +213,25 @@ class SeriesPlottingMixin:
                 **bar_kwargs,
             )
 
-        # Add legend
-        ax.legend()
+        # Add legend (merge if using secondary axis)
+        if not reuse_y:
+            # Combine legends from both axes
+            lines_primary, labels_primary = ax.get_legend_handles_labels()
+            lines_secondary, labels_secondary = ax_secondary.get_legend_handles_labels()
+            ax.legend(
+                lines_primary + lines_secondary, labels_primary + labels_secondary
+            )
+        else:
+            target_ax.legend()
 
-        # Format x-axis as dates
+        # Format x-axis as dates (only on primary axis, since x-axis is shared)
         ax.xaxis_date()
 
-        return ax
+        # Return list of axes
+        if not reuse_y:
+            return [ax, ax_secondary]
+        else:
+            return [ax]
 
     def plot_line(
         self,
@@ -215,8 +240,9 @@ class SeriesPlottingMixin:
         agg: Agg = Agg.SUM,
         ax: Axes | None = None,
         labels: Optional[Sequence[str]] = None,
+        reuse_y: bool = True,
         **kwargs: Any,
-    ) -> Axes:
+    ) -> list[Axes]:
         """
         Plot the series resampled at multiple time granularities as line plots.
 
@@ -234,6 +260,9 @@ class SeriesPlottingMixin:
         labels:
             Optional labels for each resampled series (same length as `periods`).
             If None, automatic labels like "Daily (D)" are generated.
+        reuse_y:
+            If True (default), reuse the existing y-axis. If False, create a secondary
+            y-axis via twinx(). Useful for displaying data with different scales.
         **kwargs:
             Forwarded to matplotlib plot() calls. Useful for controlling appearance
             (e.g., linewidth, linestyle, marker). Note: automatic alpha and zorder
@@ -241,10 +270,19 @@ class SeriesPlottingMixin:
 
         Returns
         -------
-        matplotlib.axes.Axes
+        list[matplotlib.axes.Axes]
+            List of axes used. [ax] if reuse_y=True, [ax, ax_secondary] if False.
         """
         # Prepare plot data using helper
         ax, prepared_data = self._prepare_multiperiod_plot(periods, agg, ax, labels)
+
+        # Create secondary axis if requested
+        if not reuse_y:
+            ax_secondary = ax.twinx()
+            target_ax = ax_secondary
+        else:
+            ax_secondary = None
+            target_ax = ax
 
         # Default styling for lines
         period_alpha = {"Y": 0.6, "M": 0.7, "W": 0.85, "D": 1.0}
@@ -272,15 +310,27 @@ class SeriesPlottingMixin:
                 line_kwargs["zorder"] = plot_index + 1
 
             # Plot line with appropriate label
-            ax.plot(timestamps, values, label=label, **line_kwargs)
+            target_ax.plot(timestamps, values, label=label, **line_kwargs)
 
-        # Add legend
-        ax.legend()
+        # Add legend (merge if using secondary axis)
+        if not reuse_y:
+            # Combine legends from both axes
+            lines_primary, labels_primary = ax.get_legend_handles_labels()
+            lines_secondary, labels_secondary = ax_secondary.get_legend_handles_labels()
+            ax.legend(
+                lines_primary + lines_secondary, labels_primary + labels_secondary
+            )
+        else:
+            target_ax.legend()
 
-        # Format x-axis as dates
+        # Format x-axis as dates (only on primary axis, since x-axis is shared)
         ax.xaxis_date()
 
-        return ax
+        # Return list of axes
+        if not reuse_y:
+            return [ax, ax_secondary]
+        else:
+            return [ax]
 
     def plot_scatter(
         self,
@@ -289,8 +339,9 @@ class SeriesPlottingMixin:
         agg: Agg = Agg.SUM,
         ax: Axes | None = None,
         labels: Optional[Sequence[str]] = None,
+        reuse_y: bool = True,
         **kwargs: Any,
-    ) -> Axes:
+    ) -> list[Axes]:
         """
         Plot the series resampled at multiple time granularities as scatter plots.
 
@@ -308,6 +359,9 @@ class SeriesPlottingMixin:
         labels:
             Optional labels for each resampled series (same length as `periods`).
             If None, automatic labels like "Daily (D)" are generated.
+        reuse_y:
+            If True (default), reuse the existing y-axis. If False, create a secondary
+            y-axis via twinx(). Useful for displaying data with different scales.
         **kwargs:
             Forwarded to matplotlib scatter() calls. Useful for controlling appearance
             (e.g., s (size), marker, edgecolors). Note: automatic alpha and zorder
@@ -315,10 +369,19 @@ class SeriesPlottingMixin:
 
         Returns
         -------
-        matplotlib.axes.Axes
+        list[matplotlib.axes.Axes]
+            List of axes used. [ax] if reuse_y=True, [ax, ax_secondary] if False.
         """
         # Prepare plot data using helper
         ax, prepared_data = self._prepare_multiperiod_plot(periods, agg, ax, labels)
+
+        # Create secondary axis if requested
+        if not reuse_y:
+            ax_secondary = ax.twinx()
+            target_ax = ax_secondary
+        else:
+            ax_secondary = None
+            target_ax = ax
 
         # Default styling for scatter
         period_alpha = {"Y": 0.6, "M": 0.7, "W": 0.85, "D": 1.0}
@@ -352,15 +415,27 @@ class SeriesPlottingMixin:
                 scatter_kwargs["linewidths"] = 0.5
 
             # Plot scatter with appropriate label
-            ax.scatter(timestamps, values, label=label, **scatter_kwargs)
+            target_ax.scatter(timestamps, values, label=label, **scatter_kwargs)
 
-        # Add legend
-        ax.legend()
+        # Add legend (merge if using secondary axis)
+        if not reuse_y:
+            # Combine legends from both axes
+            lines_primary, labels_primary = ax.get_legend_handles_labels()
+            lines_secondary, labels_secondary = ax_secondary.get_legend_handles_labels()
+            ax.legend(
+                lines_primary + lines_secondary, labels_primary + labels_secondary
+            )
+        else:
+            target_ax.legend()
 
-        # Format x-axis as dates
+        # Format x-axis as dates (only on primary axis, since x-axis is shared)
         ax.xaxis_date()
 
-        return ax
+        # Return list of axes
+        if not reuse_y:
+            return [ax, ax_secondary]
+        else:
+            return [ax]
 
     def plot_step(
         self,
@@ -369,8 +444,9 @@ class SeriesPlottingMixin:
         agg: Agg = Agg.SUM,
         ax: Axes | None = None,
         labels: Optional[Sequence[str]] = None,
+        reuse_y: bool = True,
         **kwargs: Any,
-    ) -> Axes:
+    ) -> list[Axes]:
         """
         Plot the series resampled at multiple time granularities as step plots.
 
@@ -389,6 +465,9 @@ class SeriesPlottingMixin:
         labels:
             Optional labels for each resampled series (same length as `periods`).
             If None, automatic labels like "Daily (D)" are generated.
+        reuse_y:
+            If True (default), reuse the existing y-axis. If False, create a secondary
+            y-axis via twinx(). Useful for displaying data with different scales.
         **kwargs:
             Forwarded to matplotlib step() calls. Useful for controlling appearance
             (e.g., linewidth, linestyle, where). Note: automatic alpha and zorder
@@ -396,10 +475,19 @@ class SeriesPlottingMixin:
 
         Returns
         -------
-        matplotlib.axes.Axes
+        list[matplotlib.axes.Axes]
+            List of axes used. [ax] if reuse_y=True, [ax, ax_secondary] if False.
         """
         # Prepare plot data using helper
         ax, prepared_data = self._prepare_multiperiod_plot(periods, agg, ax, labels)
+
+        # Create secondary axis if requested
+        if not reuse_y:
+            ax_secondary = ax.twinx()
+            target_ax = ax_secondary
+        else:
+            ax_secondary = None
+            target_ax = ax
 
         # Default styling for step plots
         period_alpha = {"Y": 0.6, "M": 0.7, "W": 0.85, "D": 1.0}
@@ -431,12 +519,24 @@ class SeriesPlottingMixin:
                 step_kwargs["where"] = "post"
 
             # Plot step with appropriate label
-            ax.step(timestamps, values, label=label, **step_kwargs)
+            target_ax.step(timestamps, values, label=label, **step_kwargs)
 
-        # Add legend
-        ax.legend()
+        # Add legend (merge if using secondary axis)
+        if not reuse_y:
+            # Combine legends from both axes
+            lines_primary, labels_primary = ax.get_legend_handles_labels()
+            lines_secondary, labels_secondary = ax_secondary.get_legend_handles_labels()
+            ax.legend(
+                lines_primary + lines_secondary, labels_primary + labels_secondary
+            )
+        else:
+            target_ax.legend()
 
-        # Format x-axis as dates
+        # Format x-axis as dates (only on primary axis, since x-axis is shared)
         ax.xaxis_date()
 
-        return ax
+        # Return list of axes
+        if not reuse_y:
+            return [ax, ax_secondary]
+        else:
+            return [ax]
