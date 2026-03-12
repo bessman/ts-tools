@@ -4,7 +4,7 @@ build-backend = "flit_core.buildapi"
 
 [project]
 name = "ts-tools"
-authors = [{name = "Author Name"}]
+authors = [{name = "Alexander Bessman", email = "alexander.bessman@gmail.com"}]
 readme = "README.md"
 license = {text = "MIT"}
 classifiers = [
@@ -26,4 +26,4 @@ plot = ["matplotlib"]
 dev = ["pytest", "black", "isort", "mypy"]
 
 [project.urls]
-Home = "https://github.com/yourusername/ts-tools"
+Home = "https://github.com/bessman/ts-tools"

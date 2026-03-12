@@ -15,7 +15,6 @@ from warnings import warn
 import zoneinfo
 from zoneinfo import ZoneInfo
 
-from .plotting import SeriesPlottingMixin
 from .types import Agg, CalendarPeriod, DuplicateMode, TimeSeriesDict, Timestamp
 
 try:
@@ -28,7 +27,7 @@ else:
 # ---- Series ----
 
 
-class Series(SeriesPlottingMixin):
+class Series:
     """
     A low-frequency time series: mapping datetime -> float.
 
@@ -406,25 +405,25 @@ class Series(SeriesPlottingMixin):
 
         # Handle CUMSUM and DIFF aggregation
         if agg == Agg.CUMSUM or agg == Agg.DIFF:
-            result: dict[Timestamp, float] = {}
             previous = 0.0 if agg == Agg.CUMSUM else None
-            for bucket_key, value in buckets.items():
-                if len(value) != 1:
+            for bucket_key, values in buckets.items():
+                if len(values) != 1:
                     # Refuse the temptation to guess
                     raise ValueError(
                         f"{agg} aggregation requires exactly one value per "
-                        f"bucket, but bucket {bucket_key} has {len(value)} "
+                        f"bucket, but bucket {bucket_key} has {len(values)} "
                         "values. Use another aggregation method first."
                     )
 
                 if agg == Agg.CUMSUM:
-                    previous += value[0]
+                    assert previous is not None  # type narrowing
+                    previous += values[0]
                     result[bucket_key] = previous
                 else:  # agg == Agg.DIFF
                     result[bucket_key] = (
-                        value[0] - previous if previous is not None else float("nan")
+                        values[0] - previous if previous is not None else float("nan")
                     )
-                    previous = value[0]
+                    previous = values[0]
             return Series(result, tz=self._tz)
 
         # Apply standard aggregations

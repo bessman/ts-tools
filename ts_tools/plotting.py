@@ -1,7 +1,8 @@
 from __future__ import annotations
 
+from dataclasses import dataclass
 from datetime import datetime
-from typing import Any, Optional, Sequence, TYPE_CHECKING
+from typing import Any, Callable, Optional, Sequence, TYPE_CHECKING
 
 from .types import Agg, CalendarPeriod
 
@@ -16,527 +17,515 @@ else:
     PLOTTING_AVAILABLE = True
 
 
-class SeriesPlottingMixin:
-    """Mixin class providing plotting methods for ts_tools.Series."""
+@dataclass
+class PlotConfig:
+    """Configuration for a specific plot type."""
 
-    def _prepare_multiperiod_plot(
-        self,
-        periods: Sequence[CalendarPeriod],
-        agg: Agg,
-        ax: Axes | None,
-        labels: Optional[Sequence[str]],
-    ) -> tuple[Axes, list[tuple[int, CalendarPeriod, Series, str]]]:
-        """Helper method to prepare data for multi-period plots.
+    period_alpha: dict[str, float]
+    plot_func_name: (
+        str  # Name of the matplotlib plotting method ('bar', 'plot', 'scatter', 'step')
+    )
+    default_kwargs: dict[str, Any]  # Default kwargs to apply
+    period_metric: dict[str, float] | None = (
+        None  # Optional period-specific metric (linewidth, size, etc.)
+    )
+    metric_kwarg_names: tuple[
+        str, ...
+    ] = ()  # Names of kwargs for the metric (e.g., ('linewidth', 'lw'))
+    calculate_widths: bool = False  # Whether to calculate bar widths
 
-        Returns
-        -------
-        tuple:
-            - Axes: The matplotlib axes to plot into
-            - list: Prepared plot data as tuples of (plot_index, period, resampled_series, label)
-                   sorted by period coarseness (coarsest first)
-        """
-        if not PLOTTING_AVAILABLE:
-            raise ImportError(
-                "Plotting requires matplotlib. Install it with: pip install matplotlib"
-            )
 
-        import matplotlib.pyplot as plt
+def _calculate_bar_widths(
+    period: CalendarPeriod, timestamps: Sequence[datetime]
+) -> list[float]:
+    """Calculate bar widths for a given period and timestamps.
 
-        # Validate inputs
-        if not periods:
-            raise ValueError("At least one period is required")
+    Parameters
+    ----------
+    period:
+        The resampling period ("Y", "M", "W", "D").
+    timestamps:
+        The timestamps for which to calculate widths.
 
-        if labels is not None and len(labels) != len(periods):
-            raise ValueError(
-                f"Number of labels ({len(labels)}) must match number of periods ({len(periods)})"
-            )
+    Returns
+    -------
+    list[float]:
+        List of widths in days for each timestamp.
+    """
+    if period == "D":
+        # Fixed width: 1 day
+        return [1.0] * len(timestamps)
+    elif period == "W":
+        # Fixed width: 7 days
+        return [7.0] * len(timestamps)
+    elif period in ("M", "Y"):
+        # Variable width: calculate actual duration of each bucket
+        widths = []
+        for ts in timestamps:
+            # Calculate next bucket boundary
+            if period == "M":
+                # Next month
+                if ts.month == 12:
+                    next_ts = datetime(ts.year + 1, 1, 1, tzinfo=ts.tzinfo)
+                else:
+                    next_ts = datetime(ts.year, ts.month + 1, 1, tzinfo=ts.tzinfo)
+            else:  # period == "Y"
+                # Next year
+                next_ts = datetime(ts.year + 1, 1, 1, tzinfo=ts.tzinfo)
 
-        # Create axes if not provided
-        if ax is None:
-            _, ax = plt.subplots()
+            # Width is the duration in days
+            duration = (next_ts - ts).days
+            widths.append(float(duration))
+        return widths
+    else:
+        # Fallback for unknown periods
+        return [1.0] * len(timestamps)
 
-        # Generate automatic labels if not provided
-        if labels is None:
-            period_names = {
-                "Y": "Yearly",
-                "M": "Monthly",
-                "W": "Weekly",
-                "D": "Daily",
-            }
-            labels = [f"{period_names.get(period, period)}" for period in periods]
 
-        # Define period ordering (coarsest to finest)
-        period_order = {"Y": 0, "M": 1, "W": 2, "D": 3}
+def _prepare_multiperiod_plot(
+    series: "Series",
+    periods: Sequence[CalendarPeriod],
+    agg: Agg,
+    ax: Axes | None,
+    labels: Optional[Sequence[str]],
+) -> tuple[Axes, list[tuple[int, CalendarPeriod, "Series", str]]]:
+    """Helper function to prepare data for multi-period plots.
 
-        # Sort periods by coarseness with original indices, then resample
-        periods_with_indices = sorted(
-            enumerate(periods), key=lambda x: period_order.get(x[1], 999)
+    Parameters
+    ----------
+    series:
+        The Series instance to prepare for plotting.
+    periods:
+        Sequence of resampling periods ("Y", "M", "W", "D").
+    agg:
+        Aggregation function to apply when resampling.
+    ax:
+        Existing matplotlib Axes to draw into. If None, create a new figure/axes.
+    labels:
+        Optional labels for each resampled series (same length as `periods`).
+
+    Returns
+    -------
+    tuple:
+        - Axes: The matplotlib axes to plot into
+        - list: Prepared plot data as tuples of (plot_index, period, resampled_series, label)
+               sorted by period coarseness (coarsest first)
+    """
+    if not PLOTTING_AVAILABLE:
+        raise ImportError(
+            "Plotting requires matplotlib. Install it with: pip install matplotlib"
         )
 
-        prepared_data = []
-        for plot_index, (original_index, period) in enumerate(periods_with_indices):
-            # Resample series for this period
-            resampled = self.aggregate(period, agg=agg)
+    import matplotlib.pyplot as plt
 
-            # Skip if no data
-            if len(resampled) == 0:
-                continue
+    # Validate inputs
+    if not periods:
+        raise ValueError("At least one period is required")
 
-            prepared_data.append(
-                (plot_index, period, resampled, labels[original_index])
-            )
+    if labels is not None and len(labels) != len(periods):
+        raise ValueError(
+            f"Number of labels ({len(labels)}) must match number of periods ({len(periods)})"
+        )
 
-        return ax, prepared_data
+    # Create axes if not provided
+    if ax is None:
+        _, ax = plt.subplots()
 
-    def plot_bar(
-        self,
-        periods: Sequence[CalendarPeriod],
-        *,
-        agg: Agg = Agg.SUM,
-        ax: Axes | None = None,
-        labels: Optional[Sequence[str]] = None,
-        reuse_y: bool = True,
-        **kwargs: Any,
-    ) -> list[Axes]:
-        """
-        Plot the series resampled at multiple time granularities as overlapping bars.
+    # Generate automatic labels if not provided
+    if labels is None:
+        period_names = {
+            "Y": "Yearly",
+            "M": "Monthly",
+            "W": "Weekly",
+            "D": "Daily",
+        }
+        labels = [f"{period_names.get(period, period)}" for period in periods]
 
-        Each period produces a separate resampled series displayed as bars with widths
-        matching the actual time period (1 day, 7 days, variable months/years).
-        Bars overlap with transparency and z-ordering for visual clarity.
+    # Define period ordering (coarsest to finest)
+    period_order = {"Y": 0, "M": 1, "W": 2, "D": 3}
 
-        Parameters
-        ----------
-        periods:
-            Sequence of resampling periods ("Y", "M", "W", "D").
-        agg:
-            Aggregation function to apply when resampling.
-        ax:
-            Existing matplotlib Axes to draw into. If None, create a new figure/axes.
-        labels:
-            Optional labels for each resampled series (same length as `periods`).
-            If None, automatic labels like "Daily (D)" are generated.
-        reuse_y:
-            If True (default), reuse the existing y-axis. If False, create a secondary
-            y-axis via twinx(). Useful for displaying data with different scales.
-        **kwargs:
-            Forwarded to matplotlib bar() calls. Useful for controlling appearance
-            (e.g., alpha, edgecolor). Note: automatic alpha and zorder are applied
-            per period unless overridden.
+    # Sort periods by coarseness with original indices, then resample
+    periods_with_indices = sorted(
+        enumerate(periods), key=lambda x: period_order.get(x[1], 999)
+    )
 
-        Returns
-        -------
-        list[matplotlib.axes.Axes]
-            List of axes used. [ax] if reuse_y=True, [ax, ax_secondary] if False.
-        """
-        from matplotlib.dates import date2num
+    prepared_data = []
+    for plot_index, (original_index, period) in enumerate(periods_with_indices):
+        # Resample series for this period
+        resampled = series.aggregate(period, agg=agg)
 
-        # Prepare plot data using helper
-        ax, prepared_data = self._prepare_multiperiod_plot(periods, agg, ax, labels)
+        # Skip if no data
+        if len(resampled) == 0:
+            continue
 
-        # Create secondary axis if requested
-        if not reuse_y:
-            ax_secondary = ax.twinx()
-            target_ax = ax_secondary
-        else:
-            ax_secondary = None
-            target_ax = ax
+        prepared_data.append((plot_index, period, resampled, labels[original_index]))
 
-        # Default styling for bars
-        period_alpha = {"Y": 0.4, "M": 0.5, "W": 0.7, "D": 0.8}
+    return ax, prepared_data
 
-        # Plot each period as bars
-        for plot_index, period, resampled, label in prepared_data:
-            # Get timestamps and values
-            timestamps = resampled.index
-            values = resampled.values
 
-            # Convert timestamps to matplotlib date numbers
-            x_positions = date2num(timestamps)
+def _execute_multiperiod_plot(
+    series: "Series",
+    periods: Sequence[CalendarPeriod],
+    agg: Agg,
+    ax: Axes | None,
+    labels: Optional[Sequence[str]],
+    reuse_y: bool,
+    plot_config: PlotConfig,
+    **kwargs: Any,
+) -> list[Axes]:
+    """Generic function to execute multi-period plots with configurable plot type.
 
-            # Calculate bar widths for this period
-            if period == "D":
-                # Fixed width: 1 day
-                widths = [1.0] * len(timestamps)
-            elif period == "W":
-                # Fixed width: 7 days
-                widths = [7.0] * len(timestamps)
-            elif period in ("M", "Y"):
-                # Variable width: calculate actual duration of each bucket
-                widths = []
-                for i, ts in enumerate(timestamps):
-                    # Calculate next bucket boundary
-                    if period == "M":
-                        # Next month
-                        if ts.month == 12:
-                            next_ts = datetime(ts.year + 1, 1, 1, tzinfo=ts.tzinfo)
-                        else:
-                            next_ts = datetime(
-                                ts.year, ts.month + 1, 1, tzinfo=ts.tzinfo
-                            )
-                    else:  # period == "Y"
-                        # Next year
-                        next_ts = datetime(ts.year + 1, 1, 1, tzinfo=ts.tzinfo)
+    Parameters
+    ----------
+    series:
+        The Series instance to plot.
+    periods:
+        Sequence of resampling periods ("Y", "M", "W", "D").
+    agg:
+        Aggregation function to apply when resampling.
+    ax:
+        Existing matplotlib Axes to draw into. If None, create a new figure/axes.
+    labels:
+        Optional labels for each resampled series (same length as `periods`).
+    reuse_y:
+        If True, plot on the primary y-axis. If False, create a secondary y-axis.
+    plot_config:
+        Configuration object specifying plot type and styling.
+    **kwargs:
+        Forwarded to matplotlib plotting calls.
 
-                    # Width is the duration in days
-                    duration = (next_ts - ts).days
-                    widths.append(float(duration))
-            else:
-                # Fallback for unknown periods
-                widths = [1.0] * len(timestamps)
+    Returns
+    -------
+    list[Axes]:
+        List of axes used (either [ax] or [ax, ax_secondary]).
+    """
+    # Prepare plot data using helper
+    ax, prepared_data = _prepare_multiperiod_plot(series, periods, agg, ax, labels)
 
-            # Prepare kwargs for this series
-            bar_kwargs = kwargs.copy()
+    from matplotlib.dates import date2num
 
-            # Apply automatic alpha if not specified
-            if "alpha" not in bar_kwargs:
-                bar_kwargs["alpha"] = period_alpha.get(period, 0.6)
+    # Create secondary axis if requested
+    if not reuse_y:
+        ax_secondary = ax.twinx()
+        target_ax = ax_secondary
+    else:
+        ax_secondary = None
+        target_ax = ax
 
-            # Apply automatic zorder (finer granularity on top)
-            if "zorder" not in bar_kwargs:
-                bar_kwargs["zorder"] = plot_index + 1
+    # Plot each period
+    for plot_index, period, resampled, label in prepared_data:
+        # Get timestamps and values
+        timestamps = resampled.index
+        values = resampled.values
 
-            # Add edge colors for clarity if not specified
-            if "edgecolor" not in bar_kwargs:
-                bar_kwargs["edgecolor"] = "black"
-            if "linewidth" not in bar_kwargs:
-                bar_kwargs["linewidth"] = 0.5
+        # Convert timestamps to matplotlib date numbers
+        x_positions = date2num(timestamps)
 
-            # Plot bars with appropriate label
-            # Use align='edge' so bars start at x_positions instead of being centered
-            target_ax.bar(
+        # Prepare kwargs for this series
+        plot_kwargs = kwargs.copy()
+
+        # Apply automatic alpha if not specified
+        if "alpha" not in plot_kwargs:
+            plot_kwargs["alpha"] = plot_config.period_alpha.get(period, 0.8)
+
+        # Apply period-specific metric if available (linewidth, size, etc.)
+        if plot_config.period_metric is not None and plot_config.metric_kwarg_names:
+            # Check if none of the metric kwarg names are already specified
+            if not any(name in plot_kwargs for name in plot_config.metric_kwarg_names):
+                # Use the first kwarg name as the canonical one
+                plot_kwargs[plot_config.metric_kwarg_names[0]] = (
+                    plot_config.period_metric.get(
+                        period, list(plot_config.period_metric.values())[0]
+                    )
+                )
+
+        # Apply automatic zorder (finer granularity on top)
+        if "zorder" not in plot_kwargs:
+            plot_kwargs["zorder"] = plot_index + 1
+
+        # Apply default kwargs for this plot type
+        for key, value in plot_config.default_kwargs.items():
+            if key not in plot_kwargs:
+                plot_kwargs[key] = value
+
+        # Get the plotting function from target_ax
+        plot_func = getattr(target_ax, plot_config.plot_func_name)
+
+        # Call the appropriate plotting function
+        if plot_config.calculate_widths:
+            # Bar plots need width calculation
+            widths = _calculate_bar_widths(period, timestamps)
+            plot_func(
                 x_positions,
                 values,
                 width=widths,
                 align="edge",
                 label=label,
-                **bar_kwargs,
-            )
-
-        # Add legend (merge if using secondary axis)
-        if not reuse_y:
-            # Combine legends from both axes
-            lines_primary, labels_primary = ax.get_legend_handles_labels()
-            lines_secondary, labels_secondary = ax_secondary.get_legend_handles_labels()
-            ax.legend(
-                lines_primary + lines_secondary, labels_primary + labels_secondary
+                **plot_kwargs,
             )
         else:
-            target_ax.legend()
+            # Line, scatter, and step plots
+            plot_func(x_positions, values, label=label, **plot_kwargs)
 
-        # Format x-axis as dates (only on primary axis, since x-axis is shared)
-        ax.xaxis_date()
+    # Add legend (merge if using secondary axis)
+    if not reuse_y:
+        # Combine legends from both axes
+        assert ax_secondary is not None  # Type narrowing for mypy
+        lines_primary, labels_primary = ax.get_legend_handles_labels()
+        lines_secondary, labels_secondary = ax_secondary.get_legend_handles_labels()
+        ax.legend(lines_primary + lines_secondary, labels_primary + labels_secondary)
+    else:
+        target_ax.legend()
 
-        # Return list of axes
-        if not reuse_y:
-            return [ax, ax_secondary]
-        else:
-            return [ax]
+    # Format x-axis as dates (only on primary axis, since x-axis is shared)
+    ax.xaxis_date()
 
-    def plot_line(
-        self,
-        periods: Sequence[CalendarPeriod],
-        *,
-        agg: Agg = Agg.SUM,
-        ax: Axes | None = None,
-        labels: Optional[Sequence[str]] = None,
-        reuse_y: bool = True,
-        **kwargs: Any,
-    ) -> list[Axes]:
-        """
-        Plot the series resampled at multiple time granularities as line plots.
+    # Return list of axes
+    if not reuse_y:
+        assert ax_secondary is not None  # Type narrowing for mypy
+        return [ax, ax_secondary]
+    else:
+        return [ax]
 
-        Each period produces a separate resampled series displayed as a line.
-        Lines are layered with automatic styling for visual clarity.
 
-        Parameters
-        ----------
-        periods:
-            Sequence of resampling periods ("Y", "M", "W", "D").
-        agg:
-            Aggregation function to apply when resampling.
-        ax:
-            Existing matplotlib Axes to draw into. If None, create a new figure/axes.
-        labels:
-            Optional labels for each resampled series (same length as `periods`).
-            If None, automatic labels like "Daily (D)" are generated.
-        reuse_y:
-            If True (default), reuse the existing y-axis. If False, create a secondary
-            y-axis via twinx(). Useful for displaying data with different scales.
-        **kwargs:
-            Forwarded to matplotlib plot() calls. Useful for controlling appearance
-            (e.g., linewidth, linestyle, marker). Note: automatic alpha and zorder
-            are applied per period unless overridden.
+# Plot type configurations
+BAR_CONFIG = PlotConfig(
+    period_alpha={"Y": 0.4, "M": 0.5, "W": 0.7, "D": 0.8},
+    plot_func_name="bar",
+    default_kwargs={"edgecolor": "black", "linewidth": 0.5},
+    calculate_widths=True,
+)
 
-        Returns
-        -------
-        list[matplotlib.axes.Axes]
-            List of axes used. [ax] if reuse_y=True, [ax, ax_secondary] if False.
-        """
-        # Prepare plot data using helper
-        ax, prepared_data = self._prepare_multiperiod_plot(periods, agg, ax, labels)
+LINE_CONFIG = PlotConfig(
+    period_alpha={"Y": 0.6, "M": 0.7, "W": 0.85, "D": 1.0},
+    plot_func_name="plot",
+    default_kwargs={},
+    period_metric={"Y": 3.0, "M": 2.5, "W": 2.0, "D": 1.5},
+    metric_kwarg_names=("linewidth", "lw"),
+)
 
-        # Create secondary axis if requested
-        if not reuse_y:
-            ax_secondary = ax.twinx()
-            target_ax = ax_secondary
-        else:
-            ax_secondary = None
-            target_ax = ax
+SCATTER_CONFIG = PlotConfig(
+    period_alpha={"Y": 0.6, "M": 0.7, "W": 0.85, "D": 1.0},
+    plot_func_name="scatter",
+    default_kwargs={"edgecolors": "black", "linewidths": 0.5},
+    period_metric={"Y": 200, "M": 150, "W": 100, "D": 50},
+    metric_kwarg_names=("s",),
+)
 
-        # Default styling for lines
-        period_alpha = {"Y": 0.6, "M": 0.7, "W": 0.85, "D": 1.0}
-        period_linewidth = {"Y": 3.0, "M": 2.5, "W": 2.0, "D": 1.5}
+STEP_CONFIG = PlotConfig(
+    period_alpha={"Y": 0.6, "M": 0.7, "W": 0.85, "D": 1.0},
+    plot_func_name="step",
+    default_kwargs={"where": "post"},
+    period_metric={"Y": 3.0, "M": 2.5, "W": 2.0, "D": 1.5},
+    metric_kwarg_names=("linewidth", "lw"),
+)
 
-        # Plot each period as a line
-        for plot_index, period, resampled, label in prepared_data:
-            # Get timestamps and values
-            timestamps = resampled.index
-            values = resampled.values
 
-            # Prepare kwargs for this series
-            line_kwargs = kwargs.copy()
+def plot_bar(
+    series: "Series",
+    periods: Sequence[CalendarPeriod],
+    *,
+    agg: Agg = Agg.SUM,
+    ax: Axes | None = None,
+    labels: Optional[Sequence[str]] = None,
+    reuse_y: bool = True,
+    **kwargs: Any,
+) -> list[Axes]:
+    """
+    Plot the series resampled at multiple time granularities as overlapping bars.
 
-            # Apply automatic alpha if not specified
-            if "alpha" not in line_kwargs:
-                line_kwargs["alpha"] = period_alpha.get(period, 0.8)
+    Each period produces a separate resampled series displayed as bars with widths
+    matching the actual time period (1 day, 7 days, variable months/years).
+    Bars overlap with transparency and z-ordering for visual clarity.
 
-            # Apply automatic linewidth if not specified
-            if "linewidth" not in line_kwargs and "lw" not in line_kwargs:
-                line_kwargs["linewidth"] = period_linewidth.get(period, 2.0)
+    Parameters
+    ----------
+    series:
+        The Series instance to plot.
+    periods:
+        Sequence of resampling periods ("Y", "M", "W", "D").
+    agg:
+        Aggregation function to apply when resampling.
+    ax:
+        Existing matplotlib Axes to draw into. If None, create a new figure/axes.
+    labels:
+        Optional labels for each resampled series (same length as `periods`).
+        If None, automatic labels like "Daily (D)" are generated.
+    reuse_y:
+        If True (default), plot on the primary y-axis. If False, create a secondary
+        y-axis via twinx() and plot there. Useful for displaying data with different
+        scales. Note: If ax=None, a primary axis is created but data goes on secondary.
+    **kwargs:
+        Forwarded to matplotlib bar() calls. Useful for controlling appearance
+        (e.g., alpha, edgecolor). Note: automatic alpha and zorder are applied
+        per period unless overridden.
 
-            # Apply automatic zorder (finer granularity on top)
-            if "zorder" not in line_kwargs:
-                line_kwargs["zorder"] = plot_index + 1
+    Returns
+    -------
+    list[matplotlib.axes.Axes]
+        List of axes used:
+        - [ax] if reuse_y=True (default): data plotted on primary axis
+        - [ax, ax_secondary] if reuse_y=False: data plotted on secondary axis
+        Note: If ax=None and reuse_y=False, returns newly created primary axis
+        (empty) and secondary axis (with data).
+    """
+    return _execute_multiperiod_plot(
+        series, periods, agg, ax, labels, reuse_y, BAR_CONFIG, **kwargs
+    )
 
-            # Plot line with appropriate label
-            target_ax.plot(timestamps, values, label=label, **line_kwargs)
 
-        # Add legend (merge if using secondary axis)
-        if not reuse_y:
-            # Combine legends from both axes
-            lines_primary, labels_primary = ax.get_legend_handles_labels()
-            lines_secondary, labels_secondary = ax_secondary.get_legend_handles_labels()
-            ax.legend(
-                lines_primary + lines_secondary, labels_primary + labels_secondary
-            )
-        else:
-            target_ax.legend()
+def plot_line(
+    series: "Series",
+    periods: Sequence[CalendarPeriod],
+    *,
+    agg: Agg = Agg.SUM,
+    ax: Axes | None = None,
+    labels: Optional[Sequence[str]] = None,
+    reuse_y: bool = True,
+    **kwargs: Any,
+) -> list[Axes]:
+    """
+    Plot the series resampled at multiple time granularities as line plots.
 
-        # Format x-axis as dates (only on primary axis, since x-axis is shared)
-        ax.xaxis_date()
+    Each period produces a separate resampled series displayed as a line.
+    Lines are layered with automatic styling for visual clarity.
 
-        # Return list of axes
-        if not reuse_y:
-            return [ax, ax_secondary]
-        else:
-            return [ax]
+    Parameters
+    ----------
+    series:
+        The Series instance to plot.
+    periods:
+        Sequence of resampling periods ("Y", "M", "W", "D").
+    agg:
+        Aggregation function to apply when resampling.
+    ax:
+        Existing matplotlib Axes to draw into. If None, create a new figure/axes.
+    labels:
+        Optional labels for each resampled series (same length as `periods`).
+        If None, automatic labels like "Daily (D)" are generated.
+    reuse_y:
+        If True (default), plot on the primary y-axis. If False, create a secondary
+        y-axis via twinx() and plot there. Useful for displaying data with different
+        scales. Note: If ax=None, a primary axis is created but data goes on secondary.
+    **kwargs:
+        Forwarded to matplotlib plot() calls. Useful for controlling appearance
+        (e.g., linewidth, linestyle, marker). Note: automatic alpha and zorder
+        are applied per period unless overridden.
 
-    def plot_scatter(
-        self,
-        periods: Sequence[CalendarPeriod],
-        *,
-        agg: Agg = Agg.SUM,
-        ax: Axes | None = None,
-        labels: Optional[Sequence[str]] = None,
-        reuse_y: bool = True,
-        **kwargs: Any,
-    ) -> list[Axes]:
-        """
-        Plot the series resampled at multiple time granularities as scatter plots.
+    Returns
+    -------
+    list[matplotlib.axes.Axes]
+        List of axes used:
+        - [ax] if reuse_y=True (default): data plotted on primary axis
+        - [ax, ax_secondary] if reuse_y=False: data plotted on secondary axis
+        Note: If ax=None and reuse_y=False, returns newly created primary axis
+        (empty) and secondary axis (with data).
+    """
+    return _execute_multiperiod_plot(
+        series, periods, agg, ax, labels, reuse_y, LINE_CONFIG, **kwargs
+    )
 
-        Each period produces a separate resampled series displayed as scatter points.
-        Points are layered with automatic styling for visual clarity.
 
-        Parameters
-        ----------
-        periods:
-            Sequence of resampling periods ("Y", "M", "W", "D").
-        agg:
-            Aggregation function to apply when resampling.
-        ax:
-            Existing matplotlib Axes to draw into. If None, create a new figure/axes.
-        labels:
-            Optional labels for each resampled series (same length as `periods`).
-            If None, automatic labels like "Daily (D)" are generated.
-        reuse_y:
-            If True (default), reuse the existing y-axis. If False, create a secondary
-            y-axis via twinx(). Useful for displaying data with different scales.
-        **kwargs:
-            Forwarded to matplotlib scatter() calls. Useful for controlling appearance
-            (e.g., s (size), marker, edgecolors). Note: automatic alpha and zorder
-            are applied per period unless overridden.
+def plot_scatter(
+    series: "Series",
+    periods: Sequence[CalendarPeriod],
+    *,
+    agg: Agg = Agg.SUM,
+    ax: Axes | None = None,
+    labels: Optional[Sequence[str]] = None,
+    reuse_y: bool = True,
+    **kwargs: Any,
+) -> list[Axes]:
+    """
+    Plot the series resampled at multiple time granularities as scatter plots.
 
-        Returns
-        -------
-        list[matplotlib.axes.Axes]
-            List of axes used. [ax] if reuse_y=True, [ax, ax_secondary] if False.
-        """
-        # Prepare plot data using helper
-        ax, prepared_data = self._prepare_multiperiod_plot(periods, agg, ax, labels)
+    Each period produces a separate resampled series displayed as scatter points.
+    Points are layered with automatic styling for visual clarity.
 
-        # Create secondary axis if requested
-        if not reuse_y:
-            ax_secondary = ax.twinx()
-            target_ax = ax_secondary
-        else:
-            ax_secondary = None
-            target_ax = ax
+    Parameters
+    ----------
+    series:
+        The Series instance to plot.
+    periods:
+        Sequence of resampling periods ("Y", "M", "W", "D").
+    agg:
+        Aggregation function to apply when resampling.
+    ax:
+        Existing matplotlib Axes to draw into. If None, create a new figure/axes.
+    labels:
+        Optional labels for each resampled series (same length as `periods`).
+        If None, automatic labels like "Daily (D)" are generated.
+    reuse_y:
+        If True (default), plot on the primary y-axis. If False, create a secondary
+        y-axis via twinx() and plot there. Useful for displaying data with different
+        scales. Note: If ax=None, a primary axis is created but data goes on secondary.
+    **kwargs:
+        Forwarded to matplotlib scatter() calls. Useful for controlling appearance
+        (e.g., s (size), marker, edgecolors). Note: automatic alpha and zorder
+        are applied per period unless overridden.
 
-        # Default styling for scatter
-        period_alpha = {"Y": 0.6, "M": 0.7, "W": 0.85, "D": 1.0}
-        period_size = {"Y": 200, "M": 150, "W": 100, "D": 50}
+    Returns
+    -------
+    list[matplotlib.axes.Axes]
+        List of axes used:
+        - [ax] if reuse_y=True (default): data plotted on primary axis
+        - [ax, ax_secondary] if reuse_y=False: data plotted on secondary axis
+        Note: If ax=None and reuse_y=False, returns newly created primary axis
+        (empty) and secondary axis (with data).
+    """
+    return _execute_multiperiod_plot(
+        series, periods, agg, ax, labels, reuse_y, SCATTER_CONFIG, **kwargs
+    )
 
-        # Plot each period as scatter points
-        for plot_index, period, resampled, label in prepared_data:
-            # Get timestamps and values
-            timestamps = resampled.index
-            values = resampled.values
 
-            # Prepare kwargs for this series
-            scatter_kwargs = kwargs.copy()
+def plot_step(
+    series: "Series",
+    periods: Sequence[CalendarPeriod],
+    *,
+    agg: Agg = Agg.SUM,
+    ax: Axes | None = None,
+    labels: Optional[Sequence[str]] = None,
+    reuse_y: bool = True,
+    **kwargs: Any,
+) -> list[Axes]:
+    """
+    Plot the series resampled at multiple time granularities as step plots.
 
-            # Apply automatic alpha if not specified
-            if "alpha" not in scatter_kwargs:
-                scatter_kwargs["alpha"] = period_alpha.get(period, 0.8)
+    Each period produces a separate resampled series displayed as a step plot.
+    Step plots are useful for showing constant values between timestamps.
+    Steps are layered with automatic styling for visual clarity.
 
-            # Apply automatic size if not specified
-            if "s" not in scatter_kwargs:
-                scatter_kwargs["s"] = period_size.get(period, 100)
+    Parameters
+    ----------
+    series:
+        The Series instance to plot.
+    periods:
+        Sequence of resampling periods ("Y", "M", "W", "D").
+    agg:
+        Aggregation function to apply when resampling.
+    ax:
+        Existing matplotlib Axes to draw into. If None, create a new figure/axes.
+    labels:
+        Optional labels for each resampled series (same length as `periods`).
+        If None, automatic labels like "Daily (D)" are generated.
+    reuse_y:
+        If True (default), plot on the primary y-axis. If False, create a secondary
+        y-axis via twinx() and plot there. Useful for displaying data with different
+        scales. Note: If ax=None, a primary axis is created but data goes on secondary.
+    **kwargs:
+        Forwarded to matplotlib step() calls. Useful for controlling appearance
+        (e.g., linewidth, linestyle, where). Note: automatic alpha and zorder
+        are applied per period unless overridden. Default where="post".
 
-            # Apply automatic zorder (finer granularity on top)
-            if "zorder" not in scatter_kwargs:
-                scatter_kwargs["zorder"] = plot_index + 1
-
-            # Add edge colors for clarity if not specified
-            if "edgecolors" not in scatter_kwargs:
-                scatter_kwargs["edgecolors"] = "black"
-            if "linewidths" not in scatter_kwargs:
-                scatter_kwargs["linewidths"] = 0.5
-
-            # Plot scatter with appropriate label
-            target_ax.scatter(timestamps, values, label=label, **scatter_kwargs)
-
-        # Add legend (merge if using secondary axis)
-        if not reuse_y:
-            # Combine legends from both axes
-            lines_primary, labels_primary = ax.get_legend_handles_labels()
-            lines_secondary, labels_secondary = ax_secondary.get_legend_handles_labels()
-            ax.legend(
-                lines_primary + lines_secondary, labels_primary + labels_secondary
-            )
-        else:
-            target_ax.legend()
-
-        # Format x-axis as dates (only on primary axis, since x-axis is shared)
-        ax.xaxis_date()
-
-        # Return list of axes
-        if not reuse_y:
-            return [ax, ax_secondary]
-        else:
-            return [ax]
-
-    def plot_step(
-        self,
-        periods: Sequence[CalendarPeriod],
-        *,
-        agg: Agg = Agg.SUM,
-        ax: Axes | None = None,
-        labels: Optional[Sequence[str]] = None,
-        reuse_y: bool = True,
-        **kwargs: Any,
-    ) -> list[Axes]:
-        """
-        Plot the series resampled at multiple time granularities as step plots.
-
-        Each period produces a separate resampled series displayed as a step plot.
-        Step plots are useful for showing constant values between timestamps.
-        Steps are layered with automatic styling for visual clarity.
-
-        Parameters
-        ----------
-        periods:
-            Sequence of resampling periods ("Y", "M", "W", "D").
-        agg:
-            Aggregation function to apply when resampling.
-        ax:
-            Existing matplotlib Axes to draw into. If None, create a new figure/axes.
-        labels:
-            Optional labels for each resampled series (same length as `periods`).
-            If None, automatic labels like "Daily (D)" are generated.
-        reuse_y:
-            If True (default), reuse the existing y-axis. If False, create a secondary
-            y-axis via twinx(). Useful for displaying data with different scales.
-        **kwargs:
-            Forwarded to matplotlib step() calls. Useful for controlling appearance
-            (e.g., linewidth, linestyle, where). Note: automatic alpha and zorder
-            are applied per period unless overridden. Default where="post".
-
-        Returns
-        -------
-        list[matplotlib.axes.Axes]
-            List of axes used. [ax] if reuse_y=True, [ax, ax_secondary] if False.
-        """
-        # Prepare plot data using helper
-        ax, prepared_data = self._prepare_multiperiod_plot(periods, agg, ax, labels)
-
-        # Create secondary axis if requested
-        if not reuse_y:
-            ax_secondary = ax.twinx()
-            target_ax = ax_secondary
-        else:
-            ax_secondary = None
-            target_ax = ax
-
-        # Default styling for step plots
-        period_alpha = {"Y": 0.6, "M": 0.7, "W": 0.85, "D": 1.0}
-        period_linewidth = {"Y": 3.0, "M": 2.5, "W": 2.0, "D": 1.5}
-
-        # Plot each period as a step plot
-        for plot_index, period, resampled, label in prepared_data:
-            # Get timestamps and values
-            timestamps = resampled.index
-            values = resampled.values
-
-            # Prepare kwargs for this series
-            step_kwargs = kwargs.copy()
-
-            # Apply automatic alpha if not specified
-            if "alpha" not in step_kwargs:
-                step_kwargs["alpha"] = period_alpha.get(period, 0.8)
-
-            # Apply automatic linewidth if not specified
-            if "linewidth" not in step_kwargs and "lw" not in step_kwargs:
-                step_kwargs["linewidth"] = period_linewidth.get(period, 2.0)
-
-            # Apply automatic zorder (finer granularity on top)
-            if "zorder" not in step_kwargs:
-                step_kwargs["zorder"] = plot_index + 1
-
-            # Default where="post" if not specified
-            if "where" not in step_kwargs:
-                step_kwargs["where"] = "post"
-
-            # Plot step with appropriate label
-            target_ax.step(timestamps, values, label=label, **step_kwargs)
-
-        # Add legend (merge if using secondary axis)
-        if not reuse_y:
-            # Combine legends from both axes
-            lines_primary, labels_primary = ax.get_legend_handles_labels()
-            lines_secondary, labels_secondary = ax_secondary.get_legend_handles_labels()
-            ax.legend(
-                lines_primary + lines_secondary, labels_primary + labels_secondary
-            )
-        else:
-            target_ax.legend()
-
-        # Format x-axis as dates (only on primary axis, since x-axis is shared)
-        ax.xaxis_date()
-
-        # Return list of axes
-        if not reuse_y:
-            return [ax, ax_secondary]
-        else:
-            return [ax]
+    Returns
+    -------
+    list[matplotlib.axes.Axes]
+        List of axes used:
+        - [ax] if reuse_y=True (default): data plotted on primary axis
+        - [ax, ax_secondary] if reuse_y=False: data plotted on secondary axis
+        Note: If ax=None and reuse_y=False, returns newly created primary axis
+        (empty) and secondary axis (with data).
+    """
+    return _execute_multiperiod_plot(
+        series, periods, agg, ax, labels, reuse_y, STEP_CONFIG, **kwargs
+    )

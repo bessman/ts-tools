@@ -1,7 +1,7 @@
 """Plotting demo: bars on primary axis, cumulative line on secondary axis."""
 
 from datetime import datetime
-from ts_tools.series import Series, Agg
+from ts_tools import Series, Agg, plot_bar, plot_line
 import matplotlib.pyplot as plt
 
 # Create sample data: daily measurements over 3 months
@@ -38,7 +38,8 @@ cumulative_series = Series(cumulative_data)
 fig, ax_primary = plt.subplots(figsize=(12, 6))
 
 # Plot weekly bars on primary axis
-axes = series.plot_bar(
+axes = plot_bar(
+    series,
     periods=["W"],
     agg=Agg.SUM,
     ax=ax_primary,
@@ -46,7 +47,8 @@ axes = series.plot_bar(
 )
 
 # Plot cumulative line on secondary axis
-axes_secondary = cumulative_series.plot_line(
+axes_secondary = plot_line(
+    cumulative_series,
     periods=["D"],
     agg=Agg.MEAN,  # MEAN keeps original values since daily data is already one point per day
     ax=ax_primary,

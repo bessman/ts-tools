@@ -2,6 +2,7 @@
 
 from .series import Series
 from .types import Agg, CalendarPeriod, DuplicateMode, TimeSeriesDict, Timestamp
+from .plotting import plot_bar, plot_line, plot_scatter, plot_step
 
 __all__ = [
     "Series",
@@ -10,4 +11,8 @@ __all__ = [
     "DuplicateMode",
     "TimeSeriesDict",
     "Timestamp",
+    "plot_bar",
+    "plot_line",
+    "plot_scatter",
+    "plot_step",
 ]

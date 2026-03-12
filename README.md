@@ -51,11 +51,12 @@ Plot time series data at multiple time granularities:
 
 ```python
 import matplotlib.pyplot as plt
-from ts_tools import Series, Agg
+from ts_tools import Series, Agg, plot_bar
 
 # Plot bars at multiple granularities
 fig, ax = plt.subplots()
-axes = series.plot_bar(
+axes = plot_bar(
+    series,
     periods=["D", "W", "M"],
     agg=Agg.SUM,
     ax=ax,
@@ -63,15 +64,18 @@ axes = series.plot_bar(
 plt.show()
 ```
 
-**Note:** All plotting methods return a list of axes: `[ax]` for single-axis plots, `[ax_primary, ax_secondary]` when using `reuse_y=False`.
+**Note:** All plotting functions return a list of axes: `[ax]` for single-axis plots, `[ax_primary, ax_secondary]` when using `reuse_y=False`.
 
 #### Secondary Y-Axis
 
 Display data with different scales using a secondary y-axis:
 
 ```python
+from ts_tools import plot_bar, plot_line
+
 # Plot bars on primary axis
-axes = series.plot_bar(
+axes = plot_bar(
+    series,
     periods=["W"],
     agg=Agg.SUM,
     ax=ax,
@@ -79,7 +83,8 @@ axes = series.plot_bar(
 )
 
 # Plot cumulative line on secondary axis
-axes_secondary = cumulative_series.plot_line(
+axes_secondary = plot_line(
+    cumulative_series,
     periods=["D"],
     agg=Agg.MEAN,
     ax=ax,
@@ -96,14 +101,14 @@ axes_secondary[1].tick_params(axis="y", labelcolor="red")
 
 See `examples/demo_secondary_axis.py` for a complete example.
 
-#### Available Plot Methods
+#### Available Plot Functions
 
-- `plot_bar()` - Bar charts with period-accurate widths
-- `plot_line()` - Line plots
-- `plot_scatter()` - Scatter plots
-- `plot_step()` - Step plots
+- `plot_bar(series, ...)` - Bar charts with period-accurate widths
+- `plot_line(series, ...)` - Line plots
+- `plot_scatter(series, ...)` - Scatter plots
+- `plot_step(series, ...)` - Step plots
 
-All methods support:
+All functions support:
 - Multiple time periods in a single call
 - Automatic styling (alpha, linewidth, zorder)
 - Secondary y-axis via `reuse_y=False`
