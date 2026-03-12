@@ -121,6 +121,66 @@ All functions support:
 - Python 3.11+
 - matplotlib (optional, for plotting)
 
+## Development
+
+### Running Tests
+
+Install development dependencies:
+
+```bash
+pip install -e ".[plot]"  # Install with plotting support
+pip install pytest pytest-mpl black isort mypy
+```
+
+Run all tests:
+
+```bash
+pytest
+```
+
+Run only unit tests (excluding visual regression tests):
+
+```bash
+pytest tests/test_ts_tools.py
+```
+
+### Visual Regression Tests
+
+The plotting module includes automated visual regression tests that compare generated plots against baseline images.
+
+Run visual regression tests:
+
+```bash
+pytest tests/test_plotting.py --mpl
+```
+
+Generate HTML summary report:
+
+```bash
+pytest tests/test_plotting.py --mpl --mpl-generate-summary=html
+```
+
+#### Updating Baseline Images
+
+When you intentionally change plot appearance, update the baseline images:
+
+```bash
+# Generate new baseline images
+pytest tests/test_plotting.py --mpl-generate-path=tests/baseline
+
+# Review the changes visually in tests/baseline/
+
+# Run tests to verify all pass
+pytest tests/test_plotting.py --mpl
+```
+
+**Important**: Visual regression tests require consistent matplotlib versions for reproducibility. The tests use:
+- AGG backend (non-interactive) for reproducibility
+- Tolerance of 5 pixels RMS to handle minor rendering variations
+- Deterministic mode to remove timestamps from metadata
+
+If tests fail unexpectedly after dependency updates, it may be due to matplotlib version changes affecting rendering. Verify the changes are visual-only and regenerate baselines if appropriate.
+
 ## License
 
 MIT

@@ -23,7 +23,20 @@ dynamic = ["version", "description"]
 plot = ["matplotlib"]
 
 [dependency-groups]
-dev = ["pytest", "black", "isort", "mypy"]
+dev = ["pytest", "pytest-mpl", "black", "isort", "mypy", "matplotlib"]
 
 [project.urls]
 Home = "https://github.com/bessman/ts-tools"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "--strict-markers"
+markers = [
+    "mpl_image_compare: mark test for matplotlib image comparison"
+]
+# pytest-mpl configuration
+mpl-baseline-path = "tests/baseline"
+mpl-default-tolerance = 5
+mpl-deterministic = true
+mpl-default-backend = "agg"
+mpl-default-style = "default"
