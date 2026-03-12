@@ -6,7 +6,7 @@ import pytest
 from datetime import datetime
 from io import StringIO
 
-from ts_tools import (
+from ts_tools.series import (
     Series,
     Agg,
 )
