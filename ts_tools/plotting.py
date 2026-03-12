@@ -2,12 +2,10 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Any, Optional, Sequence, TYPE_CHECKING
+from typing import Any, Optional, Sequence
 
 from .types import Agg, CalendarPeriod
-
-if TYPE_CHECKING:
-    from .series import Series
+from .series import Series
 
 try:
     from matplotlib.axes import Axes
