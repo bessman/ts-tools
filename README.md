@@ -26,23 +26,25 @@ pip install ts-tools[plot]
 
 ```python
 from datetime import datetime
-from ts_tools import Series
+from ts_tools import TimeSeriesDict, Agg
 
-# Create a time series
+# Create a time series from raw data
 data = {
     datetime(2024, 1, 1): 10.0,
     datetime(2024, 1, 2): 20.0,
     datetime(2024, 1, 3): 15.0,
 }
 
-series = Series(data)
+ts_dict = TimeSeriesDict(data)
 
-# Resample to monthly
-monthly = series.aggregate("M", agg="sum")
+# Aggregate to monthly buckets
+monthly = ts_dict.aggregate("M", agg=Agg.SUM)
 
 # Access data
-print(series.index)   # timestamps
-print(series.values)  # values
+print(ts_dict.index)   # timestamps (raw data)
+print(ts_dict.values)  # values (raw data)
+print(monthly.index)   # bucket start timestamps
+print(monthly.values)  # aggregated values
 ```
 
 ### Plotting
@@ -51,12 +53,20 @@ Plot time series data at multiple time granularities:
 
 ```python
 import matplotlib.pyplot as plt
-from ts_tools import Series, Agg, plot_bar
+from ts_tools import TimeSeriesDict, Agg, plot_bar
+
+# Create time series from raw data
+data = {
+    datetime(2024, 1, 1): 10.0,
+    datetime(2024, 1, 2): 20.0,
+    datetime(2024, 1, 3): 15.0,
+}
+ts_dict = TimeSeriesDict(data)
 
 # Plot bars at multiple granularities
 fig, ax = plt.subplots()
 axes = plot_bar(
-    series,
+    ts_dict,
     periods=["D", "W", "M"],
     agg=Agg.SUM,
     ax=ax,
@@ -71,11 +81,22 @@ plt.show()
 Display data with different scales using a secondary y-axis:
 
 ```python
-from ts_tools import plot_bar, plot_line
+from ts_tools import TimeSeriesDict, plot_bar, plot_line
+
+# Create raw data and cumulative data
+ts_dict = TimeSeriesDict(data)
+
+# Calculate cumulative values
+cumulative_data = {}
+cumulative_sum = 0
+for ts in sorted(ts_dict.index):
+    cumulative_sum += ts_dict.data[ts]
+    cumulative_data[ts] = cumulative_sum
+cumulative_ts_dict = TimeSeriesDict(cumulative_data)
 
 # Plot bars on primary axis
 axes = plot_bar(
-    series,
+    ts_dict,
     periods=["W"],
     agg=Agg.SUM,
     ax=ax,
@@ -84,7 +105,7 @@ axes = plot_bar(
 
 # Plot cumulative line on secondary axis
 axes_secondary = plot_line(
-    cumulative_series,
+    cumulative_ts_dict,
     periods=["D"],
     agg=Agg.MEAN,
     ax=ax,
@@ -103,12 +124,12 @@ See `examples/demo_secondary_axis.py` for a complete example.
 
 #### Available Plot Functions
 
-- `plot_bar(series, ...)` - Bar charts with period-accurate widths
-- `plot_line(series, ...)` - Line plots
-- `plot_scatter(series, ...)` - Scatter plots
-- `plot_step(series, ...)` - Step plots
+- `plot_bar(ts_dict, ...)` - Bar charts with period-accurate widths
+- `plot_line(ts_dict, ...)` - Line plots
+- `plot_scatter(ts_dict, ...)` - Scatter plots
+- `plot_step(ts_dict, ...)` - Step plots
 
-All functions support:
+All functions accept either `TimeSeriesDict` (raw data) or `Series` (pre-aggregated data) and support:
 - Multiple time periods in a single call
 - Automatic styling (alpha, linewidth, zorder)
 - Secondary y-axis via `reuse_y=False`

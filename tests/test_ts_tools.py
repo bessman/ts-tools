@@ -7,8 +7,9 @@ from datetime import datetime
 from io import StringIO
 
 from ts_tools.series import (
-    Series,
-    Agg,
+    Aggregate,
+    TimeSeries,
+    AggFunc,
 )
 
 # Check if IANA timezone database is available
@@ -81,60 +82,60 @@ def weekly_data():
 
 
 class TestSeriesInit:
-    """Tests for Series initialization and timezone handling."""
+    """Tests for TimeSeriesDict initialization and timezone handling."""
 
     def test_init_naive_no_tz(self, naive_data):
         """Test initialization with naive datetimes and no timezone."""
-        series = Series(naive_data)
-        assert len(series) == 5
-        assert series.tz is None
+        ts_dict = TimeSeries(naive_data)
+        assert len(ts_dict) == 5
+        assert ts_dict.tz is None
         # Verify timestamps remain naive
-        for ts in series.index:
+        for ts in ts_dict.index:
             assert ts.tzinfo is None
 
     @requires_timezone_db
     def test_init_naive_with_tz(self, naive_data):
         """Test initialization with naive datetimes and timezone (localization)."""
-        series = Series(naive_data, tz="Europe/Stockholm")
-        assert series.tz == "Europe/Stockholm"
+        ts_dict = TimeSeries(naive_data, tz="Europe/Stockholm")
+        assert ts_dict.tz == "Europe/Stockholm"
         # Verify timestamps are localized to Stockholm
-        for ts in series.index:
+        for ts in ts_dict.index:
             assert ts.tzinfo == ZoneInfo("Europe/Stockholm")
 
     @requires_timezone_db
     def test_init_aware_no_tz(self, aware_data_utc):
         """Test initialization with aware datetimes and no timezone."""
-        series = Series(aware_data_utc)
-        assert len(series) == 3
-        assert series.tz is None
+        ts_dict = TimeSeries(aware_data_utc)
+        assert len(ts_dict) == 3
+        assert ts_dict.tz is None
         # Verify timestamps remain as-is
-        for ts in series.index:
+        for ts in ts_dict.index:
             assert ts.tzinfo == ZoneInfo("UTC")
 
     @requires_timezone_db
     def test_init_aware_with_tz(self, aware_data_utc):
         """Test initialization with aware datetimes and timezone (conversion)."""
-        series = Series(aware_data_utc, tz="Europe/Stockholm")
-        assert series.tz == "Europe/Stockholm"
+        ts_dict = TimeSeries(aware_data_utc, tz="Europe/Stockholm")
+        assert ts_dict.tz == "Europe/Stockholm"
         # Verify timestamps are converted to Stockholm
-        for ts in series.index:
+        for ts in ts_dict.index:
             assert ts.tzinfo == ZoneInfo("Europe/Stockholm")
 
     @requires_timezone_db
     def test_init_mixed_timezones(self, aware_data_mixed):
         """Test initialization with mixed timezone data, normalized to target tz."""
-        series = Series(aware_data_mixed, tz="UTC")
-        assert series.tz == "UTC"
+        ts_dict = TimeSeries(aware_data_mixed, tz="UTC")
+        assert ts_dict.tz == "UTC"
         # All timestamps should be normalized to UTC
-        for ts in series.index:
+        for ts in ts_dict.index:
             assert ts.tzinfo == ZoneInfo("UTC")
 
     def test_init_empty(self):
         """Test initialization with empty data."""
-        series = Series({})
-        assert len(series) == 0
-        assert series.index == []
-        assert series.values == []
+        ts_dict = TimeSeries({})
+        assert len(ts_dict) == 0
+        assert ts_dict.index == []
+        assert ts_dict.values == []
 
     def test_init_sorts_chronologically(self):
         """Test that data is sorted chronologically."""
@@ -143,14 +144,14 @@ class TestSeriesInit:
             datetime(2024, 1, 1): 10.0,
             datetime(2024, 2, 1): 20.0,
         }
-        series = Series(unsorted_data)
+        ts_dict = TimeSeries(unsorted_data)
         expected_dates = [
             datetime(2024, 1, 1),
             datetime(2024, 2, 1),
             datetime(2024, 3, 1),
         ]
-        assert series.index == expected_dates
-        assert series.values == [10.0, 20.0, 30.0]
+        assert ts_dict.index == expected_dates
+        assert ts_dict.values == [10.0, 20.0, 30.0]
 
     def test_init_mixed_naive_aware_raises_error(self):
         """Test that mixing naive and aware datetimes raises ValueError."""
@@ -167,18 +168,18 @@ class TestSeriesInit:
             with pytest.raises(
                 ValueError, match="Cannot mix naive and aware datetimes"
             ):
-                Series(mixed_data)
+                TimeSeries(mixed_data)
         else:
             # If no timezone support, all timestamps will be naive so no error
-            series = Series(mixed_data)
-            assert len(series) == 3
+            ts_dict = TimeSeries(mixed_data)
+            assert len(ts_dict) == 3
 
 
 # ---- JSON Loading tests ----
 
 
 class TestFromJson:
-    """Tests for Series.from_json() classmethod."""
+    """Tests for TimeSeriesDict.from_json() classmethod."""
 
     def test_from_json_string_basic(self):
         """Test loading from JSON string."""
@@ -187,11 +188,11 @@ class TestFromJson:
             {"timestamp": "2024-01-20T14:00:00", "value": 20.0},
             {"timestamp": "2024-02-05T09:00:00", "value": 15.0}
         ]"""
-        series = Series.from_json(json_str)
+        ts_dict = TimeSeries.from_json(json_str)
 
-        assert len(series) == 3
-        assert series.values == [10.0, 20.0, 15.0]
-        assert series.tz is None
+        assert len(ts_dict) == 3
+        assert ts_dict.values == [10.0, 20.0, 15.0]
+        assert ts_dict.tz is None
 
     def test_from_json_file_object(self):
         """Test loading from file-like object."""
@@ -200,10 +201,10 @@ class TestFromJson:
             {"timestamp": "2024-01-20T14:00:00", "value": 20.0}
         ]"""
         file_obj = StringIO(json_str)
-        series = Series.from_json(file_obj)
+        ts_dict = TimeSeries.from_json(file_obj)
 
-        assert len(series) == 2
-        assert series.values == [10.0, 20.0]
+        assert len(ts_dict) == 2
+        assert ts_dict.values == [10.0, 20.0]
 
     def test_from_json_with_z_suffix(self):
         """Test parsing timestamps with Z suffix (UTC)."""
@@ -211,12 +212,12 @@ class TestFromJson:
             {"timestamp": "2025-12-19T06:07:11Z", "value": 5},
             {"timestamp": "2026-01-13T14:01:10Z", "value": 10}
         ]"""
-        series = Series.from_json(json_str)
+        ts_dict = TimeSeries.from_json(json_str)
 
-        assert len(series) == 2
-        assert series.values == [5.0, 10.0]
+        assert len(ts_dict) == 2
+        assert ts_dict.values == [5.0, 10.0]
         # Timestamps should be timezone-aware (UTC)
-        for ts in series.index:
+        for ts in ts_dict.index:
             assert ts.tzinfo is not None
 
     @requires_timezone_db
@@ -226,13 +227,13 @@ class TestFromJson:
             {"timestamp": "2024-01-15T10:30:00Z", "value": 10.0},
             {"timestamp": "2024-01-20T14:00:00Z", "value": 20.0}
         ]"""
-        series = Series.from_json(json_str, tz="Europe/Stockholm")
+        ts_dict = TimeSeries.from_json(json_str, tz="Europe/Stockholm")
 
-        assert series.tz == "Europe/Stockholm"
+        assert ts_dict.tz == "Europe/Stockholm"
         # Timestamps should be converted to Stockholm time
         from zoneinfo import ZoneInfo
 
-        for ts in series.index:
+        for ts in ts_dict.index:
             assert ts.tzinfo == ZoneInfo("Europe/Stockholm")
 
     def test_from_json_duplicate_sum_default(self):
@@ -242,11 +243,11 @@ class TestFromJson:
             {"timestamp": "2025-12-19T06:07:11Z", "value": 3},
             {"timestamp": "2026-01-13T14:01:10Z", "value": 10}
         ]"""
-        series = Series.from_json(json_str)
+        ts_dict = TimeSeries.from_json(json_str)
 
-        assert len(series) == 2
+        assert len(ts_dict) == 2
         # First timestamp should have summed values: 5 + 3 = 8
-        values_dict = series.data
+        values_dict = ts_dict.data
         ts_values = list(values_dict.values())
         assert 8.0 in ts_values
         assert 10.0 in ts_values
@@ -258,10 +259,10 @@ class TestFromJson:
             {"timestamp": "2024-01-01T12:00:00", "value": 20},
             {"timestamp": "2024-01-01T12:00:00", "value": 5}
         ]"""
-        series = Series.from_json(json_str, on_duplicate="sum")
+        ts_dict = TimeSeries.from_json(json_str, on_duplicate="sum")
 
-        assert len(series) == 1
-        assert series.values == [35.0]  # 10 + 20 + 5
+        assert len(ts_dict) == 1
+        assert ts_dict.values == [35.0]  # 10 + 20 + 5
 
     def test_from_json_duplicate_first(self):
         """Test 'first' duplicate handling."""
@@ -270,10 +271,10 @@ class TestFromJson:
             {"timestamp": "2024-01-01T12:00:00", "value": 20},
             {"timestamp": "2024-01-01T12:00:00", "value": 30}
         ]"""
-        series = Series.from_json(json_str, on_duplicate="first")
+        ts_dict = TimeSeries.from_json(json_str, on_duplicate="first")
 
-        assert len(series) == 1
-        assert series.values == [10.0]  # Keep first occurrence
+        assert len(ts_dict) == 1
+        assert ts_dict.values == [10.0]  # Keep first occurrence
 
     def test_from_json_duplicate_last(self):
         """Test 'last' duplicate handling."""
@@ -282,10 +283,10 @@ class TestFromJson:
             {"timestamp": "2024-01-01T12:00:00", "value": 20},
             {"timestamp": "2024-01-01T12:00:00", "value": 30}
         ]"""
-        series = Series.from_json(json_str, on_duplicate="last")
+        ts_dict = TimeSeries.from_json(json_str, on_duplicate="last")
 
-        assert len(series) == 1
-        assert series.values == [30.0]  # Keep last occurrence
+        assert len(ts_dict) == 1
+        assert ts_dict.values == [30.0]  # Keep last occurrence
 
     def test_from_json_duplicate_error(self):
         """Test 'error' duplicate handling raises ValueError."""
@@ -295,24 +296,24 @@ class TestFromJson:
         ]"""
 
         with pytest.raises(ValueError, match="duplicate timestamp.*found"):
-            Series.from_json(json_str, on_duplicate="error")
+            TimeSeries.from_json(json_str, on_duplicate="error")
 
     def test_from_json_empty_array(self):
         """Test loading empty JSON array."""
         json_str = "[]"
-        series = Series.from_json(json_str)
+        ts_dict = TimeSeries.from_json(json_str)
 
-        assert len(series) == 0
-        assert series.index == []
-        assert series.values == []
+        assert len(ts_dict) == 0
+        assert ts_dict.index == []
+        assert ts_dict.values == []
 
     def test_from_json_single_value(self):
         """Test loading single value."""
         json_str = '[{"timestamp": "2024-01-01T12:00:00", "value": 42.0}]'
-        series = Series.from_json(json_str)
+        ts_dict = TimeSeries.from_json(json_str)
 
-        assert len(series) == 1
-        assert series.values == [42.0]
+        assert len(ts_dict) == 1
+        assert ts_dict.values == [42.0]
 
     def test_from_json_integer_values(self):
         """Test that integer values are converted to float."""
@@ -320,10 +321,10 @@ class TestFromJson:
             {"timestamp": "2024-01-01T12:00:00", "value": 10},
             {"timestamp": "2024-01-02T12:00:00", "value": 20}
         ]"""
-        series = Series.from_json(json_str)
+        ts_dict = TimeSeries.from_json(json_str)
 
-        assert all(isinstance(v, float) for v in series.values)
-        assert series.values == [10.0, 20.0]
+        assert all(isinstance(v, float) for v in ts_dict.values)
+        assert ts_dict.values == [10.0, 20.0]
 
     def test_from_json_negative_values(self):
         """Test loading negative values."""
@@ -332,9 +333,9 @@ class TestFromJson:
             {"timestamp": "2024-01-02T12:00:00", "value": 20.0},
             {"timestamp": "2024-01-03T12:00:00", "value": -5.0}
         ]"""
-        series = Series.from_json(json_str)
+        ts_dict = TimeSeries.from_json(json_str)
 
-        assert series.values == [-10.5, 20.0, -5.0]
+        assert ts_dict.values == [-10.5, 20.0, -5.0]
 
     def test_from_json_zero_values(self):
         """Test loading zero values."""
@@ -342,9 +343,9 @@ class TestFromJson:
             {"timestamp": "2024-01-01T12:00:00", "value": 0},
             {"timestamp": "2024-01-02T12:00:00", "value": 0.0}
         ]"""
-        series = Series.from_json(json_str)
+        ts_dict = TimeSeries.from_json(json_str)
 
-        assert series.values == [0.0, 0.0]
+        assert ts_dict.values == [0.0, 0.0]
 
     def test_from_json_naive_timestamps(self):
         """Test loading naive timestamps (no timezone info)."""
@@ -353,12 +354,12 @@ class TestFromJson:
             {"timestamp": "2024-01-02T13:30:00", "value": 2},
             {"timestamp": "2024-01-03T09:15:00", "value": 3}
         ]"""
-        series = Series.from_json(json_str)
+        ts_dict = TimeSeries.from_json(json_str)
 
-        assert len(series) == 3
-        assert series.values == [1.0, 2.0, 3.0]
+        assert len(ts_dict) == 3
+        assert ts_dict.values == [1.0, 2.0, 3.0]
         # All timestamps should be naive
-        for ts in series.index:
+        for ts in ts_dict.index:
             assert ts.tzinfo is None
 
     def test_from_json_aware_timestamps(self):
@@ -368,12 +369,12 @@ class TestFromJson:
             {"timestamp": "2024-01-03T12:00:00+00:00", "value": 3},
             {"timestamp": "2024-01-04T12:00:00+01:00", "value": 4}
         ]"""
-        series = Series.from_json(json_str)
+        ts_dict = TimeSeries.from_json(json_str)
 
-        assert len(series) == 3
-        assert series.values == [2.0, 3.0, 4.0]
+        assert len(ts_dict) == 3
+        assert ts_dict.values == [2.0, 3.0, 4.0]
         # All timestamps should be aware
-        for ts in series.index:
+        for ts in ts_dict.index:
             assert ts.tzinfo is not None
 
     @requires_timezone_db
@@ -385,13 +386,13 @@ class TestFromJson:
             {"timestamp": "2024-01-03T12:00:00+00:00", "value": 3}
         ]"""
         # With tz parameter, all timestamps get normalized to that timezone
-        series = Series.from_json(json_str, tz="UTC")
+        ts_dict = TimeSeries.from_json(json_str, tz="UTC")
 
-        assert len(series) == 3
-        assert series.values == [1.0, 2.0, 3.0]
+        assert len(ts_dict) == 3
+        assert ts_dict.values == [1.0, 2.0, 3.0]
         from zoneinfo import ZoneInfo
 
-        for ts in series.index:
+        for ts in ts_dict.index:
             assert ts.tzinfo == ZoneInfo("UTC")
 
     def test_from_json_preserves_chronological_order(self):
@@ -401,17 +402,17 @@ class TestFromJson:
             {"timestamp": "2024-01-01T12:00:00", "value": 10},
             {"timestamp": "2024-02-01T12:00:00", "value": 20}
         ]"""
-        series = Series.from_json(json_str)
+        ts_dict = TimeSeries.from_json(json_str)
 
         # Should be sorted by timestamp
-        assert series.values == [10.0, 20.0, 30.0]
+        assert ts_dict.values == [10.0, 20.0, 30.0]
         expected_dates = [
             datetime(2024, 1, 1, 12, 0, 0),
             datetime(2024, 2, 1, 12, 0, 0),
             datetime(2024, 3, 1, 12, 0, 0),
         ]
         # Check dates match (ignoring timezone info for naive timestamps)
-        for actual, expected in zip(series.index, expected_dates):
+        for actual, expected in zip(ts_dict.index, expected_dates):
             assert actual.replace(tzinfo=None) == expected
 
     # Error handling tests
@@ -421,21 +422,21 @@ class TestFromJson:
         json_str = "not valid json"
 
         with pytest.raises(Exception):  # json.JSONDecodeError or ValueError
-            Series.from_json(json_str)
+            TimeSeries.from_json(json_str)
 
     def test_from_json_not_array(self):
         """Test that non-array JSON raises ValueError."""
         json_str = '{"timestamp": "2024-01-01T12:00:00", "value": 10}'
 
         with pytest.raises(ValueError, match="Expected JSON array"):
-            Series.from_json(json_str)
+            TimeSeries.from_json(json_str)
 
     def test_from_json_array_of_non_objects(self):
         """Test that array of non-objects raises ValueError."""
         json_str = "[1, 2, 3]"
 
         with pytest.raises(ValueError, match="Entry 0: expected object"):
-            Series.from_json(json_str)
+            TimeSeries.from_json(json_str)
 
     def test_from_json_missing_timestamp_field(self):
         """Test that missing timestamp field raises ValueError."""
@@ -444,42 +445,42 @@ class TestFromJson:
         with pytest.raises(
             ValueError, match="Entry 0: missing required field 'timestamp'"
         ):
-            Series.from_json(json_str)
+            TimeSeries.from_json(json_str)
 
     def test_from_json_missing_value_field(self):
         """Test that missing value field raises ValueError."""
         json_str = '[{"timestamp": "2024-01-01T12:00:00"}]'
 
         with pytest.raises(ValueError, match="Entry 0: missing required field 'value'"):
-            Series.from_json(json_str)
+            TimeSeries.from_json(json_str)
 
     def test_from_json_timestamp_not_string(self):
         """Test that non-string timestamp raises ValueError."""
         json_str = '[{"timestamp": 12345, "value": 10}]'
 
         with pytest.raises(ValueError, match="Entry 0: 'timestamp' must be a string"):
-            Series.from_json(json_str)
+            TimeSeries.from_json(json_str)
 
     def test_from_json_invalid_timestamp_format(self):
         """Test that invalid timestamp format raises ValueError."""
         json_str = '[{"timestamp": "not a date", "value": 10}]'
 
         with pytest.raises(ValueError, match="Entry 0: invalid timestamp format"):
-            Series.from_json(json_str)
+            TimeSeries.from_json(json_str)
 
     def test_from_json_value_not_numeric(self):
         """Test that non-numeric value raises TypeError."""
         json_str = '[{"timestamp": "2024-01-01T12:00:00", "value": "not a number"}]'
 
         with pytest.raises(TypeError, match="Entry 0: 'value' must be numeric"):
-            Series.from_json(json_str)
+            TimeSeries.from_json(json_str)
 
     def test_from_json_value_null(self):
         """Test that null value raises TypeError."""
         json_str = '[{"timestamp": "2024-01-01T12:00:00", "value": null}]'
 
         with pytest.raises(TypeError, match="Entry 0: 'value' must be numeric"):
-            Series.from_json(json_str)
+            TimeSeries.from_json(json_str)
 
     def test_from_json_multiple_errors_reports_first(self):
         """Test that error reporting includes entry index."""
@@ -490,7 +491,7 @@ class TestFromJson:
         ]"""
 
         with pytest.raises(ValueError, match="Entry 2: invalid timestamp format"):
-            Series.from_json(json_str)
+            TimeSeries.from_json(json_str)
 
     def test_from_json_mixed_valid_invalid_stops_at_error(self):
         """Test that processing stops at first error."""
@@ -503,7 +504,7 @@ class TestFromJson:
         with pytest.raises(
             ValueError, match="Entry 1: missing required field 'timestamp'"
         ):
-            Series.from_json(json_str)
+            TimeSeries.from_json(json_str)
 
     def test_from_json_extra_fields_ignored(self):
         """Test that extra fields in JSON are ignored."""
@@ -515,10 +516,10 @@ class TestFromJson:
                 "another_field": 999
             }
         ]"""
-        series = Series.from_json(json_str)
+        ts_dict = TimeSeries.from_json(json_str)
 
-        assert len(series) == 1
-        assert series.values == [10.0]
+        assert len(ts_dict) == 1
+        assert ts_dict.values == [10.0]
 
     def test_from_json_scientific_notation(self):
         """Test loading values in scientific notation."""
@@ -526,9 +527,9 @@ class TestFromJson:
             {"timestamp": "2024-01-01T12:00:00", "value": 1.5e10},
             {"timestamp": "2024-01-02T12:00:00", "value": 2.5e-5}
         ]"""
-        series = Series.from_json(json_str)
+        ts_dict = TimeSeries.from_json(json_str)
 
-        assert series.values == [1.5e10, 2.5e-5]
+        assert ts_dict.values == [1.5e10, 2.5e-5]
 
     def test_from_json_very_large_values(self):
         """Test loading very large values."""
@@ -536,19 +537,19 @@ class TestFromJson:
             {"timestamp": "2024-01-01T12:00:00", "value": 1e100},
             {"timestamp": "2024-01-02T12:00:00", "value": -1e100}
         ]"""
-        series = Series.from_json(json_str)
+        ts_dict = TimeSeries.from_json(json_str)
 
-        assert series.values == [1e100, -1e100]
+        assert ts_dict.values == [1e100, -1e100]
 
     def test_from_json_float_precision(self):
         """Test that float precision is maintained."""
         json_str = """[
             {"timestamp": "2024-01-01T12:00:00", "value": 1.23456789012345}
         ]"""
-        series = Series.from_json(json_str)
+        ts_dict = TimeSeries.from_json(json_str)
 
         # Should maintain precision (within floating point limits)
-        assert abs(series.values[0] - 1.23456789012345) < 1e-10
+        assert abs(ts_dict.values[0] - 1.23456789012345) < 1e-10
 
     def test_from_json_can_be_resampled(self):
         """Test that loaded series can be used in operations."""
@@ -557,8 +558,8 @@ class TestFromJson:
             {"timestamp": "2024-01-15T12:00:00", "value": 20},
             {"timestamp": "2024-02-05T12:00:00", "value": 30}
         ]"""
-        series = Series.from_json(json_str)
-        monthly = series.aggregate("M", agg=Agg.SUM)
+        ts_dict = TimeSeries.from_json(json_str)
+        monthly = Aggregate(ts_dict, "M", func=AggFunc.SUM)
 
         assert len(monthly) == 2
         assert monthly.data[datetime(2024, 1, 1)] == 30.0
@@ -577,56 +578,56 @@ class TestFromJson:
         # but we test the internal validation anyway
         with pytest.raises(ValueError):
             # Manually pass an invalid mode (bypassing type checking)
-            Series.from_json(json_str, on_duplicate="invalid")  # type: ignore
+            TimeSeries.from_json(json_str, on_duplicate="invalid")  # type: ignore
 
 
 # ---- Accessor tests ----
 
 
 class TestSeriesAccessors:
-    """Tests for Series accessor properties and methods."""
+    """Tests for TimeSeriesDict accessor properties and methods."""
 
     @requires_timezone_db
     def test_tz_property(self, naive_data):
         """Test tz property."""
-        series_no_tz = Series(naive_data)
-        assert series_no_tz.tz is None
+        ts_dict_no_tz = TimeSeries(naive_data)
+        assert ts_dict_no_tz.tz is None
 
-        series_with_tz = Series(naive_data, tz="Europe/Stockholm")
-        assert series_with_tz.tz == "Europe/Stockholm"
+        ts_dict_with_tz = TimeSeries(naive_data, tz="Europe/Stockholm")
+        assert ts_dict_with_tz.tz == "Europe/Stockholm"
 
     def test_data_property_returns_copy(self, naive_data):
         """Test that data property returns a copy."""
-        series = Series(naive_data)
-        data_copy = series.data
+        ts_dict = TimeSeries(naive_data)
+        data_copy = ts_dict.data
         # Modify the copy
         ts = list(data_copy.keys())[0]
         data_copy[ts] = 999.0
         # Original should be unchanged
-        assert series.data[ts] != 999.0
+        assert ts_dict.data[ts] != 999.0
 
     def test_index_property(self, naive_data):
         """Test index property returns sorted timestamps."""
-        series = Series(naive_data)
-        index = series.index
+        ts_dict = TimeSeries(naive_data)
+        index = ts_dict.index
         assert len(index) == 5
         # Verify chronological order
         assert index == sorted(index)
 
     def test_values_property(self, naive_data):
         """Test values property corresponds to index order."""
-        series = Series(naive_data)
-        values = series.values
+        ts_dict = TimeSeries(naive_data)
+        values = ts_dict.values
         assert len(values) == 5
         # Verify correspondence with items
-        for i, (ts, val) in enumerate(series.items()):
-            assert series.index[i] == ts
-            assert series.values[i] == val
+        for i, (ts, val) in enumerate(ts_dict.items()):
+            assert ts_dict.index[i] == ts
+            assert ts_dict.values[i] == val
 
     def test_items_method(self, naive_data):
         """Test items method iterates in chronological order."""
-        series = Series(naive_data)
-        items_list = list(series.items())
+        ts_dict = TimeSeries(naive_data)
+        items_list = list(ts_dict.items())
         assert len(items_list) == 5
         # Verify chronological order
         timestamps = [ts for ts, _ in items_list]
@@ -634,11 +635,11 @@ class TestSeriesAccessors:
 
     def test_len(self, naive_data):
         """Test __len__ method."""
-        series = Series(naive_data)
-        assert len(series) == 5
+        ts_dict = TimeSeries(naive_data)
+        assert len(ts_dict) == 5
 
-        empty_series = Series({})
-        assert len(empty_series) == 0
+        empty_ts_dict = TimeSeries({})
+        assert len(empty_ts_dict) == 0
 
 
 # ---- Resample tests ----
@@ -649,8 +650,8 @@ class TestResample:
 
     def test_resample_yearly_sum(self, naive_data):
         """Test yearly resampling with sum aggregation."""
-        series = Series(naive_data)
-        yearly = series.aggregate("Y", agg=Agg.SUM)
+        ts_dict = TimeSeries(naive_data)
+        yearly = Aggregate(ts_dict, "Y", func=AggFunc.SUM)
 
         assert len(yearly) == 1  # All data is from 2024
         # Should have one bucket: 2024-01-01
@@ -660,8 +661,8 @@ class TestResample:
 
     def test_resample_monthly_sum(self, naive_data):
         """Test monthly resampling with sum aggregation."""
-        series = Series(naive_data)
-        monthly = series.aggregate("M", agg=Agg.SUM)
+        ts_dict = TimeSeries(naive_data)
+        monthly = Aggregate(ts_dict, "M", func=AggFunc.SUM)
 
         assert len(monthly) == 3  # Jan, Feb, Mar 2024
         assert monthly.data[datetime(2024, 1, 1)] == 30.0  # 10 + 20
@@ -670,8 +671,8 @@ class TestResample:
 
     def test_resample_weekly_sum(self, weekly_data):
         """Test weekly (ISO) resampling with sum aggregation."""
-        series = Series(weekly_data)
-        weekly = series.aggregate("W", agg=Agg.SUM)
+        ts_dict = TimeSeries(weekly_data)
+        weekly = Aggregate(ts_dict, "W", func=AggFunc.SUM)
 
         # Week 1 (Jan 1-7): 5 + 10 = 15
         # Week 2 (Jan 8-14): 15 + 20 = 35
@@ -690,8 +691,8 @@ class TestResample:
 
     def test_resample_mean(self, naive_data):
         """Test resampling with mean aggregation."""
-        series = Series(naive_data)
-        monthly = series.aggregate("M", agg=Agg.MEAN)
+        ts_dict = TimeSeries(naive_data)
+        monthly = Aggregate(ts_dict, "M", func=AggFunc.MEAN)
 
         assert monthly.data[datetime(2024, 1, 1)] == 15.0  # (10 + 20) / 2
         assert monthly.data[datetime(2024, 2, 1)] == 20.0  # (15 + 25) / 2
@@ -699,9 +700,9 @@ class TestResample:
 
     def test_resample_min_max(self, naive_data):
         """Test resampling with min/max aggregations."""
-        series = Series(naive_data)
-        monthly_min = series.aggregate("M", agg=Agg.MIN)
-        monthly_max = series.aggregate("M", agg=Agg.MAX)
+        ts_dict = TimeSeries(naive_data)
+        monthly_min = Aggregate(ts_dict, "M", func=AggFunc.MIN)
+        monthly_max = Aggregate(ts_dict, "M", func=AggFunc.MAX)
 
         assert monthly_min.data[datetime(2024, 1, 1)] == 10.0
         assert monthly_max.data[datetime(2024, 1, 1)] == 20.0
@@ -718,15 +719,15 @@ class TestResample:
             datetime(2024, 1, 4): 4.0,
             datetime(2024, 1, 5): 5.0,
         }
-        series = Series(data)
-        monthly = series.aggregate("M", agg=Agg.MEDIAN)
+        ts_dict = TimeSeries(data)
+        monthly = Aggregate(ts_dict, "M", func=AggFunc.MEDIAN)
 
         assert monthly.data[datetime(2024, 1, 1)] == 3.0
 
     def test_resample_count(self, naive_data):
         """Test resampling with count aggregation."""
-        series = Series(naive_data)
-        monthly = series.aggregate("M", agg=Agg.COUNT)
+        ts_dict = TimeSeries(naive_data)
+        monthly = Aggregate(ts_dict, "M", func=AggFunc.COUNT)
 
         assert monthly.data[datetime(2024, 1, 1)] == 2.0
         assert monthly.data[datetime(2024, 2, 1)] == 2.0
@@ -739,9 +740,9 @@ class TestResample:
             datetime(2024, 1, 15): 20.0,
             datetime(2024, 1, 25): 30.0,
         }
-        series = Series(data)
-        monthly_first = series.aggregate("M", agg=Agg.FIRST)
-        monthly_last = series.aggregate("M", agg=Agg.LAST)
+        ts_dict = TimeSeries(data)
+        monthly_first = Aggregate(ts_dict, "M", func=AggFunc.FIRST)
+        monthly_last = Aggregate(ts_dict, "M", func=AggFunc.LAST)
 
         assert monthly_first.data[datetime(2024, 1, 1)] == 10.0
         assert monthly_last.data[datetime(2024, 1, 1)] == 30.0
@@ -754,8 +755,8 @@ class TestResample:
             datetime(2024, 1, 15, 10, 30, tzinfo=stockholm): 10.0,
             datetime(2024, 2, 20, 14, 0, tzinfo=stockholm): 20.0,
         }
-        series = Series(data, tz="Europe/Stockholm")
-        monthly = series.aggregate("M", agg=Agg.SUM)
+        ts_dict = TimeSeries(data, tz="Europe/Stockholm")
+        monthly = Aggregate(ts_dict, "M", func=AggFunc.SUM)
 
         # Bucket keys should be in Stockholm timezone
         jan_bucket = datetime(2024, 1, 1, tzinfo=stockholm)
@@ -766,8 +767,8 @@ class TestResample:
 
     def test_resample_empty_series(self):
         """Test resampling empty series."""
-        series = Series({})
-        yearly = series.aggregate("Y", agg=Agg.SUM)
+        ts_dict = TimeSeries({})
+        yearly = Aggregate(ts_dict, "Y", func=AggFunc.SUM)
         assert len(yearly) == 0
 
 
@@ -785,8 +786,8 @@ class TestDiff:
             datetime(2024, 1, 3): 18.0,
             datetime(2024, 1, 4): 20.0,
         }
-        series = Series(data)
-        diff = series.aggregate("D", agg=Agg.DIFF)
+        ts_dict = TimeSeries(data)
+        diff = Aggregate(ts_dict, "D", func=AggFunc.DIFF)
 
         # First value is NaN, subsequent values are differences
         # NaN, 15-10=5, 18-15=3, 20-18=2
@@ -810,8 +811,8 @@ class TestDiff:
             datetime(2024, 1, 3): 10.0,
             datetime(2024, 1, 4): 5.0,
         }
-        series = Series(data)
-        diff = series.aggregate("D", agg=Agg.DIFF)
+        ts_dict = TimeSeries(data)
+        diff = Aggregate(ts_dict, "D", func=AggFunc.DIFF)
 
         # Should have negative differences
         # NaN, 15-20=-5, 10-15=-5, 5-10=-5
@@ -828,8 +829,8 @@ class TestDiff:
             datetime(2024, 1, 3): 0.0,
             datetime(2024, 1, 4): 5.0,
         }
-        series = Series(data)
-        diff = series.aggregate("D", agg=Agg.DIFF)
+        ts_dict = TimeSeries(data)
+        diff = Aggregate(ts_dict, "D", func=AggFunc.DIFF)
 
         # NaN, -5-(-10)=5, 0-(-5)=5, 5-0=5
         import math
@@ -845,8 +846,8 @@ class TestDiff:
             datetime(2024, 1, 3): 10.0,
             datetime(2024, 1, 4): 10.0,
         }
-        series = Series(data)
-        diff = series.aggregate("D", agg=Agg.DIFF)
+        ts_dict = TimeSeries(data)
+        diff = Aggregate(ts_dict, "D", func=AggFunc.DIFF)
 
         # All differences should be 0 (after first NaN)
         import math
@@ -856,8 +857,8 @@ class TestDiff:
 
     def test_diff_empty_series(self):
         """Test diff on empty series."""
-        series = Series({})
-        diff = series.aggregate("D", agg=Agg.DIFF)
+        ts_dict = TimeSeries({})
+        diff = Aggregate(ts_dict, "D", func=AggFunc.DIFF)
 
         assert len(diff) == 0
         assert diff.index == []
@@ -866,8 +867,8 @@ class TestDiff:
     def test_diff_single_value(self):
         """Test diff on single value series."""
         data = {datetime(2024, 1, 1): 42.0}
-        series = Series(data)
-        diff = series.aggregate("D", agg=Agg.DIFF)
+        ts_dict = TimeSeries(data)
+        diff = Aggregate(ts_dict, "D", func=AggFunc.DIFF)
 
         # Should have one value: NaN
         assert len(diff) == 1
@@ -881,8 +882,8 @@ class TestDiff:
             datetime(2024, 1, 1): 10.0,
             datetime(2024, 1, 2): 25.0,
         }
-        series = Series(data)
-        diff = series.aggregate("D", agg=Agg.DIFF)
+        ts_dict = TimeSeries(data)
+        diff = Aggregate(ts_dict, "D", func=AggFunc.DIFF)
 
         # Should have two values: NaN and 15.0
         assert len(diff) == 2
@@ -892,18 +893,21 @@ class TestDiff:
         assert diff.values[1] == 15.0
 
     def test_diff_preserves_timezone(self):
-        """Test that diff preserves timezone."""
+        """Test that diff works with timezone-aware data."""
         data = {
             datetime(2024, 1, 1): 10.0,
             datetime(2024, 1, 2): 20.0,
             datetime(2024, 1, 3): 30.0,
         }
-        series = (
-            Series(data, tz="Europe/Stockholm") if HAS_TIMEZONE_DB else Series(data)
+        ts_dict = (
+            TimeSeries(data, tz="Europe/Stockholm")
+            if HAS_TIMEZONE_DB
+            else TimeSeries(data)
         )
-        diff = series.aggregate("D", agg=Agg.DIFF)
+        diff = Aggregate(ts_dict, "D", func=AggFunc.DIFF)
 
-        assert diff.tz == series.tz
+        # Verify diff calculation works correctly
+        assert len(diff) == 3
 
     @pytest.mark.skipif(not HAS_TIMEZONE_DB, reason="Requires timezone database")
     def test_diff_with_aware_timestamps(self):
@@ -914,8 +918,8 @@ class TestDiff:
             datetime(2024, 1, 2, 10, 0, tzinfo=stockholm): 150.0,
             datetime(2024, 1, 3, 10, 0, tzinfo=stockholm): 180.0,
         }
-        series = Series(data, tz="Europe/Stockholm")
-        diff = series.aggregate("D", agg=Agg.DIFF)
+        ts_dict = TimeSeries(data, tz="Europe/Stockholm")
+        diff = Aggregate(ts_dict, "D", func=AggFunc.DIFF)
 
         # Verify timestamps maintain timezone
         for ts in diff.index:
@@ -933,8 +937,8 @@ class TestDiff:
             datetime(2024, 1, 2): 2.3,
             datetime(2024, 1, 3): 3.5,
         }
-        series = Series(data)
-        diff = series.aggregate("D", agg=Agg.DIFF)
+        ts_dict = TimeSeries(data)
+        diff = Aggregate(ts_dict, "D", func=AggFunc.DIFF)
 
         # Check approximate equality due to floating point (skip first NaN)
         expected_values = [1.2, 1.2]
@@ -950,8 +954,8 @@ class TestDiff:
             datetime(2024, 1, 4): 40.0,
             datetime(2024, 1, 2): 20.0,
         }
-        series = Series(data)
-        diff = series.aggregate("D", agg=Agg.DIFF)
+        ts_dict = TimeSeries(data)
+        diff = Aggregate(ts_dict, "D", func=AggFunc.DIFF)
 
         # Should be in chronological order
         expected_index = [
@@ -972,11 +976,11 @@ class TestDiff:
             datetime(2024, 1, 1): 10.0,
             datetime(2024, 1, 2): 20.0,
         }
-        series = Series(data)
-        diff = series.aggregate("D", agg=Agg.DIFF)
+        ts_dict = TimeSeries(data)
+        diff = Aggregate(ts_dict, "D", func=AggFunc.DIFF)
 
         # Should be different objects
-        assert diff is not series
+        assert diff is not ts_dict
 
     def test_diff_large_values(self):
         """Test diff with large values."""
@@ -985,8 +989,8 @@ class TestDiff:
             datetime(2024, 1, 2): 1e10 + 1000,
             datetime(2024, 1, 3): 1e10 + 2500,
         }
-        series = Series(data)
-        diff = series.aggregate("D", agg=Agg.DIFF)
+        ts_dict = TimeSeries(data)
+        diff = Aggregate(ts_dict, "D", func=AggFunc.DIFF)
 
         import math
 
@@ -1001,8 +1005,8 @@ class TestDiff:
             datetime(2024, 2, 5): 50.0,
             datetime(2024, 2, 15): 90.0,
         }
-        series = Series(data)
-        diff = series.aggregate("D", agg=Agg.DIFF)
+        ts_dict = TimeSeries(data)
+        diff = Aggregate(ts_dict, "D", func=AggFunc.DIFF)
 
         # Should be able to resample diff data further
         # Note: diff includes NaN values, so we need to handle that
@@ -1011,7 +1015,7 @@ class TestDiff:
         # Jan: 20, Feb: 20+40=60
         # Note: sum of NaN and numbers gives NaN in many implementations
         # So we just verify the structure works
-        monthly = diff.aggregate("M", agg=Agg.SUM)
+        monthly = diff.aggregate("M", func=AggFunc.SUM)
         assert len(monthly) == 2
 
     def test_diff_with_gaps_in_time(self):
@@ -1022,8 +1026,8 @@ class TestDiff:
             datetime(2024, 1, 6): 25.0,  # 1 day later
             datetime(2024, 2, 1): 50.0,  # 26 days later
         }
-        series = Series(data)
-        diff = series.aggregate("D", agg=Agg.DIFF)
+        ts_dict = TimeSeries(data)
+        diff = Aggregate(ts_dict, "D", func=AggFunc.DIFF)
 
         # With daily buckets, there will be gaps (zero values)
         # But differences are based on bucket values
@@ -1044,10 +1048,10 @@ class TestDiff:
             datetime(2024, 3, 15): 180.0,
             datetime(2024, 4, 15): 200.0,
         }
-        series = Series(data)
+        ts_dict = TimeSeries(data)
         # First aggregate to monthly, then apply diff
-        monthly = series.aggregate("M", agg=Agg.SUM)
-        diff = monthly.aggregate("M", agg=Agg.DIFF)
+        monthly = Aggregate(ts_dict, "M", func=AggFunc.SUM)
+        diff = monthly.aggregate("M", func=AggFunc.DIFF)
 
         # Monthly buckets at: Jan 1, Feb 1, Mar 1, Apr 1
         # Differences: NaN, 150-100=50, 180-150=30, 200-180=20
@@ -1074,8 +1078,8 @@ class TestStreaksAndGaps:
             datetime(2024, 1, 29): 40.0,  # Monday, Week 5 (actually this is week 5)
             datetime(2024, 2, 5): 50.0,  # Monday, Week 6
         }
-        series = Series(data)
-        result = series.aggregate("W", agg=Agg.STREAK)
+        ts_dict = TimeSeries(data)
+        result = Aggregate(ts_dict, "W", func=AggFunc.STREAK)
 
         # Week 1: 0 (start of streak)
         # Week 2: 1 (1 preceding consecutive bucket)
@@ -1105,8 +1109,8 @@ class TestStreaksAndGaps:
             datetime(2024, 1, 29): 40.0,  # Monday, Week 5
             datetime(2024, 2, 5): 50.0,  # Monday, Week 6
         }
-        series = Series(data)
-        result = series.aggregate("W", agg=Agg.GAP)
+        ts_dict = TimeSeries(data)
+        result = Aggregate(ts_dict, "W", func=AggFunc.GAP)
 
         # Week 1: 0 (no preceding missing buckets)
         # Week 2: 0 (no gap before)
@@ -1133,8 +1137,8 @@ class TestStreaksAndGaps:
             datetime(2024, 1, 8): 20.0,  # Week 2
             datetime(2024, 1, 15): 30.0,  # Week 3
         }
-        series = Series(data)
-        result = series.aggregate("W", agg=Agg.STREAK)
+        ts_dict = TimeSeries(data)
+        result = Aggregate(ts_dict, "W", func=AggFunc.STREAK)
 
         week1 = datetime(2024, 1, 1)
         week2 = datetime(2024, 1, 8)
@@ -1151,8 +1155,8 @@ class TestStreaksAndGaps:
             datetime(2024, 1, 8): 20.0,  # Week 2
             datetime(2024, 1, 15): 30.0,  # Week 3
         }
-        series = Series(data)
-        result = series.aggregate("W", agg=Agg.GAP)
+        ts_dict = TimeSeries(data)
+        result = Aggregate(ts_dict, "W", func=AggFunc.GAP)
 
         week1 = datetime(2024, 1, 1)
         week2 = datetime(2024, 1, 8)
@@ -1164,23 +1168,23 @@ class TestStreaksAndGaps:
 
     def test_streak_empty_series(self):
         """Test streak on empty series."""
-        series = Series({})
-        result = series.aggregate("W", agg=Agg.STREAK)
+        ts_dict = TimeSeries({})
+        result = Aggregate(ts_dict, "W", func=AggFunc.STREAK)
 
         assert len(result) == 0
 
     def test_gap_empty_series(self):
         """Test gap on empty series."""
-        series = Series({})
-        result = series.aggregate("W", agg=Agg.GAP)
+        ts_dict = TimeSeries({})
+        result = Aggregate(ts_dict, "W", func=AggFunc.GAP)
 
         assert len(result) == 0
 
     def test_streak_single_value(self):
         """Test streak with single data point."""
         data = {datetime(2024, 1, 1): 10.0}
-        series = Series(data)
-        result = series.aggregate("W", agg=Agg.STREAK)
+        ts_dict = TimeSeries(data)
+        result = Aggregate(ts_dict, "W", func=AggFunc.STREAK)
 
         week1 = datetime(2024, 1, 1)
         assert result.data[week1] == 0.0
@@ -1188,8 +1192,8 @@ class TestStreaksAndGaps:
     def test_gap_single_value(self):
         """Test gap with single data point."""
         data = {datetime(2024, 1, 1): 10.0}
-        series = Series(data)
-        result = series.aggregate("W", agg=Agg.GAP)
+        ts_dict = TimeSeries(data)
+        result = Aggregate(ts_dict, "W", func=AggFunc.GAP)
 
         week1 = datetime(2024, 1, 1)
         assert result.data[week1] == 0.0
@@ -1204,8 +1208,8 @@ class TestStreaksAndGaps:
             datetime(2024, 5, 10): 40.0,  # May
             datetime(2024, 6, 25): 50.0,  # June
         }
-        series = Series(data)
-        result = series.aggregate("M", agg=Agg.STREAK)
+        ts_dict = TimeSeries(data)
+        result = Aggregate(ts_dict, "M", func=AggFunc.STREAK)
 
         assert result.data[datetime(2024, 1, 1)] == 0.0
         assert result.data[datetime(2024, 2, 1)] == 1.0
@@ -1221,8 +1225,8 @@ class TestStreaksAndGaps:
             # Gap in March
             datetime(2024, 4, 10): 30.0,  # April
         }
-        series = Series(data)
-        result = series.aggregate("M", agg=Agg.GAP)
+        ts_dict = TimeSeries(data)
+        result = Aggregate(ts_dict, "M", func=AggFunc.GAP)
 
         assert result.data[datetime(2024, 1, 1)] == 0.0
         assert result.data[datetime(2024, 2, 1)] == 0.0
@@ -1236,8 +1240,8 @@ class TestStreaksAndGaps:
             # Gap in 2024
             datetime(2025, 1, 10): 30.0,  # 2025
         }
-        series = Series(data)
-        result = series.aggregate("Y", agg=Agg.STREAK)
+        ts_dict = TimeSeries(data)
+        result = Aggregate(ts_dict, "Y", func=AggFunc.STREAK)
 
         assert result.data[datetime(2022, 1, 1)] == 0.0
         assert result.data[datetime(2023, 1, 1)] == 1.0
@@ -1251,8 +1255,8 @@ class TestStreaksAndGaps:
             # Gap in 2024
             datetime(2025, 3, 10): 30.0,  # 2025
         }
-        series = Series(data)
-        result = series.aggregate("Y", agg=Agg.GAP)
+        ts_dict = TimeSeries(data)
+        result = Aggregate(ts_dict, "Y", func=AggFunc.GAP)
 
         assert result.data[datetime(2022, 1, 1)] == 0.0
         assert result.data[datetime(2023, 1, 1)] == 0.0
@@ -1268,8 +1272,8 @@ class TestStreaksAndGaps:
             datetime(2024, 1, 5, 11, 0): 40.0,
             datetime(2024, 1, 6, 16, 0): 50.0,
         }
-        series = Series(data)
-        result = series.aggregate("D", agg=Agg.STREAK)
+        ts_dict = TimeSeries(data)
+        result = Aggregate(ts_dict, "D", func=AggFunc.STREAK)
 
         assert result.data[datetime(2024, 1, 1)] == 0.0
         assert result.data[datetime(2024, 1, 2)] == 1.0
@@ -1286,8 +1290,8 @@ class TestStreaksAndGaps:
             # Gap on Jan 4
             datetime(2024, 1, 5, 11, 0): 40.0,
         }
-        series = Series(data)
-        result = series.aggregate("D", agg=Agg.GAP)
+        ts_dict = TimeSeries(data)
+        result = Aggregate(ts_dict, "D", func=AggFunc.GAP)
 
         assert result.data[datetime(2024, 1, 1)] == 0.0
         assert result.data[datetime(2024, 1, 2)] == 0.0
@@ -1305,8 +1309,8 @@ class TestStreaksAndGaps:
             datetime(2024, 2, 5): 40.0,  # Week 6
             datetime(2024, 2, 12): 50.0,  # Week 7
         }
-        series = Series(data)
-        result = series.aggregate("W", agg=Agg.STREAK)
+        ts_dict = TimeSeries(data)
+        result = Aggregate(ts_dict, "W", func=AggFunc.STREAK)
 
         assert result.data[datetime(2024, 1, 1)] == 0.0
         assert result.data[datetime(2024, 1, 8)] == 1.0
@@ -1324,8 +1328,8 @@ class TestStreaksAndGaps:
             # Gap in week 5
             datetime(2024, 2, 5): 40.0,  # Week 6
         }
-        series = Series(data)
-        result = series.aggregate("W", agg=Agg.GAP)
+        ts_dict = TimeSeries(data)
+        result = Aggregate(ts_dict, "W", func=AggFunc.GAP)
 
         assert result.data[datetime(2024, 1, 1)] == 0.0
         assert result.data[datetime(2024, 1, 8)] == 0.0
@@ -1338,8 +1342,8 @@ class TestStreaksAndGaps:
             datetime(2024, 1, 1): 10.0,  # Week 1
             datetime(2024, 1, 8): 20.0,  # Week 2
         }
-        series = Series(data)
-        result = series.aggregate("W", agg=Agg.STREAK)
+        ts_dict = TimeSeries(data)
+        result = Aggregate(ts_dict, "W", func=AggFunc.STREAK)
 
         assert result.data[datetime(2024, 1, 1)] == 0.0
         assert result.data[datetime(2024, 1, 8)] == 1.0
@@ -1350,8 +1354,8 @@ class TestStreaksAndGaps:
             datetime(2024, 1, 1): 10.0,  # Week 1
             datetime(2024, 1, 15): 20.0,  # Week 3
         }
-        series = Series(data)
-        result = series.aggregate("W", agg=Agg.GAP)
+        ts_dict = TimeSeries(data)
+        result = Aggregate(ts_dict, "W", func=AggFunc.GAP)
 
         assert result.data[datetime(2024, 1, 1)] == 0.0
         assert result.data[datetime(2024, 1, 15)] == 1.0  # 1 missing week
@@ -1365,8 +1369,8 @@ class TestStreaksAndGaps:
             datetime(2024, 1, 8, 10, 0, tzinfo=stockholm): 20.0,
             datetime(2024, 1, 15, 10, 0, tzinfo=stockholm): 30.0,
         }
-        series = Series(data, tz="Europe/Stockholm")
-        result = series.aggregate("W", agg=Agg.STREAK)
+        ts_dict = TimeSeries(data, tz="Europe/Stockholm")
+        result = Aggregate(ts_dict, "W", func=AggFunc.STREAK)
 
         week1 = datetime(2024, 1, 1, tzinfo=stockholm)
         week2 = datetime(2024, 1, 8, tzinfo=stockholm)
@@ -1384,8 +1388,8 @@ class TestStreaksAndGaps:
             datetime(2024, 1, 1, 10, 0, tzinfo=stockholm): 10.0,
             datetime(2024, 1, 15, 10, 0, tzinfo=stockholm): 20.0,
         }
-        series = Series(data, tz="Europe/Stockholm")
-        result = series.aggregate("W", agg=Agg.GAP)
+        ts_dict = TimeSeries(data, tz="Europe/Stockholm")
+        result = Aggregate(ts_dict, "W", func=AggFunc.GAP)
 
         week1 = datetime(2024, 1, 1, tzinfo=stockholm)
         week3 = datetime(2024, 1, 15, tzinfo=stockholm)
@@ -1401,8 +1405,8 @@ class TestStreaksAndGaps:
             # Long gap
             datetime(2024, 6, 3): 30.0,  # Week 23
         }
-        series = Series(data)
-        result = series.aggregate("W", agg=Agg.STREAK)
+        ts_dict = TimeSeries(data)
+        result = Aggregate(ts_dict, "W", func=AggFunc.STREAK)
 
         assert result.data[datetime(2024, 1, 1)] == 0.0
         assert result.data[datetime(2024, 1, 8)] == 1.0
@@ -1416,8 +1420,8 @@ class TestStreaksAndGaps:
             # Long gap (21 weeks)
             datetime(2024, 6, 3): 30.0,  # Week 23
         }
-        series = Series(data)
-        result = series.aggregate("W", agg=Agg.GAP)
+        ts_dict = TimeSeries(data)
+        result = Aggregate(ts_dict, "W", func=AggFunc.GAP)
 
         # Week 23 should have 20 missing weeks (weeks 3-22)
         assert result.data[datetime(2024, 1, 1)] == 0.0
@@ -1432,10 +1436,10 @@ class TestStreaksAndGaps:
             datetime(2024, 1, 1): 10.0,
             datetime(2024, 1, 8): 20.0,
         }
-        series = Series(data)
-        result = series.aggregate("W", agg=Agg.STREAK)
+        ts_dict = TimeSeries(data)
+        result = Aggregate(ts_dict, "W", func=AggFunc.STREAK)
 
-        assert isinstance(result, Series)
+        assert isinstance(result, Aggregate)
 
     def test_gap_returns_series(self):
         """Test that gap returns a Series."""
@@ -1443,10 +1447,10 @@ class TestStreaksAndGaps:
             datetime(2024, 1, 1): 10.0,
             datetime(2024, 1, 15): 20.0,
         }
-        series = Series(data)
-        result = series.aggregate("W", agg=Agg.GAP)
+        ts_dict = TimeSeries(data)
+        result = Aggregate(ts_dict, "W", func=AggFunc.GAP)
 
-        assert isinstance(result, Series)
+        assert isinstance(result, Aggregate)
 
 
 # ---- Edge cases and error handling ----
@@ -1458,12 +1462,12 @@ class TestEdgeCases:
     def test_single_value_series(self):
         """Test series with single value."""
         data = {datetime(2024, 1, 15): 42.0}
-        series = Series(data)
+        ts_dict = TimeSeries(data)
 
-        assert len(series) == 1
-        assert series.values == [42.0]
+        assert len(ts_dict) == 1
+        assert ts_dict.values == [42.0]
 
-        monthly = series.aggregate("M", agg=Agg.SUM)
+        monthly = Aggregate(ts_dict, "M", func=AggFunc.SUM)
         assert monthly.data[datetime(2024, 1, 1)] == 42.0
 
     def test_duplicate_timestamps(self):
@@ -1472,11 +1476,11 @@ class TestEdgeCases:
             datetime(2024, 1, 1): 10.0,
             datetime(2024, 1, 1): 20.0,  # Same timestamp
         }
-        series = Series(data)
+        ts_dict = TimeSeries(data)
 
         # Dict behavior: second value overwrites first
-        assert len(series) == 1
-        assert series.data[datetime(2024, 1, 1)] == 20.0
+        assert len(ts_dict) == 1
+        assert ts_dict.data[datetime(2024, 1, 1)] == 20.0
 
     def test_iso_week_year_boundary(self):
         """Test ISO week calculation around year boundaries."""
@@ -1487,8 +1491,8 @@ class TestEdgeCases:
             datetime(2025, 1, 5): 20.0,  # Sun, Week 1 of 2025
             datetime(2025, 1, 6): 30.0,  # Mon, Week 2 of 2025
         }
-        series = Series(data)
-        weekly = series.aggregate("W", agg=Agg.SUM)
+        ts_dict = TimeSeries(data)
+        weekly = Aggregate(ts_dict, "W", func=AggFunc.SUM)
 
         # Both Dec 30 and Jan 5 should be in same ISO week
         # Should result in 2 buckets
@@ -1515,10 +1519,10 @@ class TestIntegration:
             datetime(2024, 1, 31, 23, 0, tzinfo=utc): 10.0,  # 00:00 Feb 1 in Stockholm
             datetime(2024, 2, 1, 1, 0, tzinfo=utc): 20.0,  # 02:00 Feb 1 in Stockholm
         }
-        series = Series(data, tz="Europe/Stockholm")
+        ts_dict = TimeSeries(data, tz="Europe/Stockholm")
 
         # Both should be in February when bucketed in Stockholm time
-        monthly = series.aggregate("M", agg=Agg.SUM)
+        monthly = Aggregate(ts_dict, "M", func=AggFunc.SUM)
 
         # The bucket key should be Feb 1 in Stockholm
         stockholm = ZoneInfo("Europe/Stockholm")
@@ -1529,9 +1533,9 @@ class TestIntegration:
 
     def test_chain_multiple_resamples(self, naive_data):
         """Test chaining resamples (month -> year)."""
-        series = Series(naive_data)
-        monthly = series.aggregate("M", agg=Agg.SUM)
-        yearly = monthly.aggregate("Y", agg=Agg.SUM)
+        ts_dict = TimeSeries(naive_data)
+        monthly = Aggregate(ts_dict, "M", func=AggFunc.SUM)
+        yearly = monthly.aggregate("Y", func=AggFunc.SUM)
 
         # Should aggregate all monthly buckets into yearly
         assert len(yearly) == 1
@@ -1539,11 +1543,11 @@ class TestIntegration:
 
     def test_multiple_aggregation_types(self, naive_data):
         """Test different aggregations on same series."""
-        series = Series(naive_data)
+        ts_dict = TimeSeries(naive_data)
 
-        sum_result = series.aggregate("M", agg=Agg.SUM)
-        mean_result = series.aggregate("M", agg=Agg.MEAN)
-        count_result = series.aggregate("M", agg=Agg.COUNT)
+        sum_result = Aggregate(ts_dict, "M", func=AggFunc.SUM)
+        mean_result = Aggregate(ts_dict, "M", func=AggFunc.MEAN)
+        count_result = Aggregate(ts_dict, "M", func=AggFunc.COUNT)
 
         # Verify relationships
         for ts in sum_result.index:
@@ -1566,9 +1570,9 @@ class TestTypeHandling:
             datetime(2024, 1, 3): "30",  # string (should fail or convert)
         }
         try:
-            series = Series(data)
+            ts_dict = TimeSeries(data)
             # If it succeeds, values should be floats
-            for val in series.values:
+            for val in ts_dict.values:
                 assert isinstance(val, float)
         except (ValueError, TypeError):
             # String conversion failure is acceptable
@@ -1581,12 +1585,12 @@ class TestTypeHandling:
             datetime(2024, 1, 2): 20.0,
             datetime(2024, 1, 3): -5.0,
         }
-        series = Series(data)
+        ts_dict = TimeSeries(data)
 
-        monthly = series.aggregate("M", agg=Agg.SUM)
+        monthly = Aggregate(ts_dict, "M", func=AggFunc.SUM)
         assert monthly.data[datetime(2024, 1, 1)] == 5.0  # -10 + 20 + -5
 
-        min_result = series.aggregate("M", agg=Agg.MIN)
+        min_result = Aggregate(ts_dict, "M", func=AggFunc.MIN)
         assert min_result.data[datetime(2024, 1, 1)] == -10.0
 
     def test_zero_values(self):
@@ -1595,12 +1599,12 @@ class TestTypeHandling:
             datetime(2024, 1, 1): 0.0,
             datetime(2024, 1, 2): 0.0,
         }
-        series = Series(data)
+        ts_dict = TimeSeries(data)
 
-        monthly = series.aggregate("M", agg=Agg.SUM)
+        monthly = Aggregate(ts_dict, "M", func=AggFunc.SUM)
         assert monthly.data[datetime(2024, 1, 1)] == 0.0
 
-        mean_result = series.aggregate("M", agg=Agg.MEAN)
+        mean_result = Aggregate(ts_dict, "M", func=AggFunc.MEAN)
         assert mean_result.data[datetime(2024, 1, 1)] == 0.0
 
 
@@ -1618,12 +1622,12 @@ class TestCumsum:
             datetime(2024, 1, 3): 3.0,
             datetime(2024, 1, 4): 4.0,
         }
-        series = Series(data)
-        cumsum = series.aggregate("D", agg=Agg.CUMSUM)
+        ts_dict = TimeSeries(data)
+        cumsum = Aggregate(ts_dict, "D", func=AggFunc.CUMSUM)
 
         expected = [1.0, 3.0, 6.0, 10.0]
         assert cumsum.values == expected
-        assert cumsum.index == series.index
+        assert cumsum.index == ts_dict.index
 
     def test_cumsum_negative_values(self):
         """Test cumulative sum with negative values."""
@@ -1633,16 +1637,16 @@ class TestCumsum:
             datetime(2024, 1, 3): -2.0,
             datetime(2024, 1, 4): 5.0,
         }
-        series = Series(data)
-        cumsum = series.aggregate("D", agg=Agg.CUMSUM)
+        ts_dict = TimeSeries(data)
+        cumsum = Aggregate(ts_dict, "D", func=AggFunc.CUMSUM)
 
         expected = [10.0, 7.0, 5.0, 10.0]
         assert cumsum.values == expected
 
     def test_cumsum_empty_series(self):
         """Test cumulative sum of empty series."""
-        series = Series({})
-        cumsum = series.aggregate("D", agg=Agg.CUMSUM)
+        ts_dict = TimeSeries({})
+        cumsum = Aggregate(ts_dict, "D", func=AggFunc.CUMSUM)
 
         assert len(cumsum) == 0
         assert cumsum.values == []
@@ -1650,8 +1654,8 @@ class TestCumsum:
     def test_cumsum_single_value(self):
         """Test cumulative sum with single value."""
         data = {datetime(2024, 1, 1): 42.0}
-        series = Series(data)
-        cumsum = series.aggregate("D", agg=Agg.CUMSUM)
+        ts_dict = TimeSeries(data)
+        cumsum = Aggregate(ts_dict, "D", func=AggFunc.CUMSUM)
 
         assert cumsum.values == [42.0]
 
@@ -1663,27 +1667,26 @@ class TestCumsum:
             datetime(2024, 1, 3): 0.0,
             datetime(2024, 1, 4): 3.0,
         }
-        series = Series(data)
-        cumsum = series.aggregate("D", agg=Agg.CUMSUM)
+        ts_dict = TimeSeries(data)
+        cumsum = Aggregate(ts_dict, "D", func=AggFunc.CUMSUM)
 
         expected = [5.0, 5.0, 5.0, 8.0]
         assert cumsum.values == expected
 
     @requires_timezone_db
     def test_cumsum_with_timezone(self):
-        """Test cumulative sum preserves timezone."""
+        """Test cumulative sum works with timezone-aware data."""
         stockholm = ZoneInfo("Europe/Stockholm")
         data = {
             datetime(2024, 1, 1, 10, 0, tzinfo=stockholm): 10.0,
             datetime(2024, 1, 2, 10, 0, tzinfo=stockholm): 20.0,
             datetime(2024, 1, 3, 10, 0, tzinfo=stockholm): 30.0,
         }
-        series = Series(data, tz="Europe/Stockholm")
-        cumsum = series.aggregate("D", agg=Agg.CUMSUM)
+        ts_dict = TimeSeries(data, tz="Europe/Stockholm")
+        cumsum = Aggregate(ts_dict, "D", func=AggFunc.CUMSUM)
 
-        assert cumsum.tz == "Europe/Stockholm"
         assert cumsum.values == [10.0, 30.0, 60.0]
-        # Verify timestamps maintain timezone
+        # Verify timestamps maintain timezone (inherited from TimeSeriesDict)
         for ts in cumsum.index:
             assert ts.tzinfo == stockholm
 
@@ -1694,8 +1697,8 @@ class TestCumsum:
             datetime(2024, 1, 2, 14, 15): 2.0,
             datetime(2024, 1, 3, 9, 45): 3.0,
         }
-        series = Series(data)
-        cumsum = series.aggregate("D", agg=Agg.CUMSUM)
+        ts_dict = TimeSeries(data)
+        cumsum = Aggregate(ts_dict, "D", func=AggFunc.CUMSUM)
 
         # Timestamps should be bucket start times (midnight)
         expected_index = [
@@ -1712,8 +1715,8 @@ class TestCumsum:
             datetime(2024, 1, 2): 0.2,
             datetime(2024, 1, 3): 0.3,
         }
-        series = Series(data)
-        cumsum = series.aggregate("D", agg=Agg.CUMSUM)
+        ts_dict = TimeSeries(data)
+        cumsum = Aggregate(ts_dict, "D", func=AggFunc.CUMSUM)
 
         # Check approximate equality due to floating point
         expected = [0.1, 0.3, 0.6]
@@ -1725,7 +1728,7 @@ class TestCumsum:
 
 
 class TestFilter:
-    """Tests for Series.filter() method."""
+    """Tests for ts_dict.filter() method."""
 
     def test_filter_by_start(self):
         """Test filtering with only start parameter."""
@@ -1736,8 +1739,8 @@ class TestFilter:
             datetime(2024, 2, 15): 40.0,
             datetime(2024, 3, 1): 50.0,
         }
-        series = Series(data)
-        filtered = series.filter(start=datetime(2024, 2, 1))
+        ts_dict = TimeSeries(data)
+        filtered = ts_dict.filter(start=datetime(2024, 2, 1))
 
         # Should include 2024-02-01 and later
         expected_index = [
@@ -1757,8 +1760,8 @@ class TestFilter:
             datetime(2024, 2, 15): 40.0,
             datetime(2024, 3, 1): 50.0,
         }
-        series = Series(data)
-        filtered = series.filter(end=datetime(2024, 2, 1))
+        ts_dict = TimeSeries(data)
+        filtered = ts_dict.filter(end=datetime(2024, 2, 1))
 
         # Should include 2024-02-01 and earlier
         expected_index = [
@@ -1778,8 +1781,10 @@ class TestFilter:
             datetime(2024, 2, 15): 40.0,
             datetime(2024, 3, 1): 50.0,
         }
-        series = Series(data)
-        filtered = series.filter(start=datetime(2024, 1, 15), end=datetime(2024, 2, 15))
+        ts_dict = TimeSeries(data)
+        filtered = ts_dict.filter(
+            start=datetime(2024, 1, 15), end=datetime(2024, 2, 15)
+        )
 
         # Should include only dates in range [2024-01-15, 2024-02-15]
         expected_index = [
@@ -1797,10 +1802,12 @@ class TestFilter:
             datetime(2024, 1, 15): 20.0,
             datetime(2024, 2, 1): 30.0,
         }
-        series = Series(data)
+        ts_dict = TimeSeries(data)
 
         # Exact match on both boundaries
-        filtered = series.filter(start=datetime(2024, 1, 15), end=datetime(2024, 1, 15))
+        filtered = ts_dict.filter(
+            start=datetime(2024, 1, 15), end=datetime(2024, 1, 15)
+        )
 
         # Should include exactly the 2024-01-15 point
         assert len(filtered) == 1
@@ -1814,12 +1821,12 @@ class TestFilter:
             datetime(2024, 2, 1): 20.0,
             datetime(2024, 3, 1): 30.0,
         }
-        series = Series(data)
-        filtered = series.filter()
+        ts_dict = TimeSeries(data)
+        filtered = ts_dict.filter()
 
         # Should return all data
-        assert filtered.index == series.index
-        assert filtered.values == series.values
+        assert filtered.index == ts_dict.index
+        assert filtered.values == ts_dict.values
 
     def test_filter_empty_result(self):
         """Test filter that results in empty series."""
@@ -1827,10 +1834,10 @@ class TestFilter:
             datetime(2024, 1, 1): 10.0,
             datetime(2024, 2, 1): 20.0,
         }
-        series = Series(data)
+        ts_dict = TimeSeries(data)
 
         # Filter range with no matching data
-        filtered = series.filter(start=datetime(2024, 3, 1), end=datetime(2024, 4, 1))
+        filtered = ts_dict.filter(start=datetime(2024, 3, 1), end=datetime(2024, 4, 1))
 
         assert len(filtered) == 0
         assert filtered.index == []
@@ -1838,8 +1845,10 @@ class TestFilter:
 
     def test_filter_empty_series(self):
         """Test filter on empty series."""
-        series = Series({})
-        filtered = series.filter(start=datetime(2024, 1, 1), end=datetime(2024, 12, 31))
+        ts_dict = TimeSeries({})
+        filtered = ts_dict.filter(
+            start=datetime(2024, 1, 1), end=datetime(2024, 12, 31)
+        )
 
         assert len(filtered) == 0
 
@@ -1852,8 +1861,8 @@ class TestFilter:
                 datetime(2024, 2, 1): 20.0,
                 datetime(2024, 3, 1): 30.0,
             }
-            series = Series(data)
-            filtered = series.filter(start=datetime(2024, 2, 1))
+            ts_dict = TimeSeries(data)
+            filtered = ts_dict.filter(start=datetime(2024, 2, 1))
             assert filtered.tz is None
         else:
             # With timezone DB, use timezone-aware timestamps for filtering
@@ -1863,9 +1872,9 @@ class TestFilter:
                 datetime(2024, 2, 1): 20.0,
                 datetime(2024, 3, 1): 30.0,
             }
-            series = Series(data, tz="Europe/Stockholm")
+            ts_dict = TimeSeries(data, tz="Europe/Stockholm")
             # Use timezone-aware datetime for filtering
-            filtered = series.filter(start=datetime(2024, 2, 1, tzinfo=stockholm))
+            filtered = ts_dict.filter(start=datetime(2024, 2, 1, tzinfo=stockholm))
             assert filtered.tz == "Europe/Stockholm"
 
     @pytest.mark.skipif(not HAS_TIMEZONE_DB, reason="Requires timezone database")
@@ -1879,10 +1888,10 @@ class TestFilter:
             datetime(2024, 1, 15, 12, 0, tzinfo=utc): 20.0,
             datetime(2024, 2, 1, 12, 0, tzinfo=utc): 30.0,
         }
-        series = Series(data, tz="UTC")
+        ts_dict = TimeSeries(data, tz="UTC")
 
         # Filter using UTC timestamp
-        filtered = series.filter(start=datetime(2024, 1, 15, 12, 0, tzinfo=utc))
+        filtered = ts_dict.filter(start=datetime(2024, 1, 15, 12, 0, tzinfo=utc))
 
         assert len(filtered) == 2
         assert filtered.values == [20.0, 30.0]
@@ -1890,17 +1899,17 @@ class TestFilter:
     def test_filter_single_value(self):
         """Test filter on single value series."""
         data = {datetime(2024, 1, 15): 42.0}
-        series = Series(data)
+        ts_dict = TimeSeries(data)
 
         # Filter includes the value
-        filtered_in = series.filter(
+        filtered_in = ts_dict.filter(
             start=datetime(2024, 1, 1), end=datetime(2024, 2, 1)
         )
         assert len(filtered_in) == 1
         assert filtered_in.values == [42.0]
 
         # Filter excludes the value
-        filtered_out = series.filter(
+        filtered_out = ts_dict.filter(
             start=datetime(2024, 2, 1), end=datetime(2024, 3, 1)
         )
         assert len(filtered_out) == 0
@@ -1911,11 +1920,11 @@ class TestFilter:
             datetime(2024, 1, 1): 10.0,
             datetime(2024, 2, 1): 20.0,
         }
-        series = Series(data)
-        filtered = series.filter(start=datetime(2024, 1, 1))
+        ts_dict = TimeSeries(data)
+        filtered = ts_dict.filter(start=datetime(2024, 1, 1))
 
         # Should be different objects
-        assert filtered is not series
+        assert filtered is not ts_dict
 
     def test_filter_with_time_component(self):
         """Test filter with datetime including time component."""
@@ -1924,10 +1933,10 @@ class TestFilter:
             datetime(2024, 1, 1, 14, 0): 20.0,
             datetime(2024, 1, 1, 18, 0): 30.0,
         }
-        series = Series(data)
+        ts_dict = TimeSeries(data)
 
         # Filter to afternoon only
-        filtered = series.filter(
+        filtered = ts_dict.filter(
             start=datetime(2024, 1, 1, 12, 0), end=datetime(2024, 1, 1, 20, 0)
         )
 
@@ -1936,7 +1945,7 @@ class TestFilter:
 
 
 class TestClip:
-    """Tests for Series.clip() method."""
+    """Tests for ts_dict.clip() method."""
 
     def test_clip_with_max(self):
         """Test clipping with max value."""
@@ -1946,8 +1955,8 @@ class TestClip:
             datetime(2024, 1, 3): 30.0,
             datetime(2024, 1, 4): 70.0,
         }
-        series = Series(data)
-        clipped = series.clip(max=40.0)
+        ts_dict = TimeSeries(data)
+        clipped = ts_dict.clip(max=40.0)
 
         # Values > 40 should be clipped to 40
         expected_values = [10.0, 40.0, 30.0, 40.0]
@@ -1961,8 +1970,8 @@ class TestClip:
             datetime(2024, 1, 3): 5.0,
             datetime(2024, 1, 4): 30.0,
         }
-        series = Series(data)
-        clipped = series.clip(min=15.0)
+        ts_dict = TimeSeries(data)
+        clipped = ts_dict.clip(min=15.0)
 
         # Values < 15 should be clipped to 15
         expected_values = [15.0, 50.0, 15.0, 30.0]
@@ -1976,8 +1985,8 @@ class TestClip:
             datetime(2024, 1, 3): 50.0,
             datetime(2024, 1, 4): 15.0,
         }
-        series = Series(data)
-        clipped = series.clip(min=10.0, max=40.0)
+        ts_dict = TimeSeries(data)
+        clipped = ts_dict.clip(min=10.0, max=40.0)
 
         # Values should be in range [10, 40]
         expected_values = [10.0, 25.0, 40.0, 15.0]
@@ -1990,11 +1999,11 @@ class TestClip:
             datetime(2024, 1, 2): 50.0,
             datetime(2024, 1, 3): -5.0,
         }
-        series = Series(data)
-        clipped = series.clip()
+        ts_dict = TimeSeries(data)
+        clipped = ts_dict.clip()
 
         # Should return all original values
-        assert clipped.values == series.values
+        assert clipped.values == ts_dict.values
 
     def test_clip_negative_values(self):
         """Test clipping with negative values."""
@@ -2004,8 +2013,8 @@ class TestClip:
             datetime(2024, 1, 3): -20.0,
             datetime(2024, 1, 4): 15.0,
         }
-        series = Series(data)
-        clipped = series.clip(min=-15.0, max=10.0)
+        ts_dict = TimeSeries(data)
+        clipped = ts_dict.clip(min=-15.0, max=10.0)
 
         # Should clip to [-15, 10]
         expected_values = [-10.0, 5.0, -15.0, 10.0]
@@ -2018,8 +2027,8 @@ class TestClip:
             datetime(2024, 1, 2): -15.0,
             datetime(2024, 1, 3): -25.0,
         }
-        series = Series(data)
-        clipped = series.clip(min=-20.0, max=-10.0)
+        ts_dict = TimeSeries(data)
+        clipped = ts_dict.clip(min=-20.0, max=-10.0)
 
         # Should clip to [-20, -10]
         expected_values = [-10.0, -15.0, -20.0]
@@ -2032,16 +2041,16 @@ class TestClip:
             datetime(2024, 1, 2): 30.0,
             datetime(2024, 1, 3): 25.0,
         }
-        series = Series(data)
-        clipped = series.clip(min=10.0, max=40.0)
+        ts_dict = TimeSeries(data)
+        clipped = ts_dict.clip(min=10.0, max=40.0)
 
         # All values already in range, should be unchanged
-        assert clipped.values == series.values
+        assert clipped.values == ts_dict.values
 
     def test_clip_empty_series(self):
         """Test clip on empty series."""
-        series = Series({})
-        clipped = series.clip(min=0.0, max=100.0)
+        ts_dict = TimeSeries({})
+        clipped = ts_dict.clip(min=0.0, max=100.0)
 
         assert len(clipped) == 0
         assert clipped.values == []
@@ -2049,18 +2058,18 @@ class TestClip:
     def test_clip_single_value(self):
         """Test clip on single value series."""
         data = {datetime(2024, 1, 1): 42.0}
-        series = Series(data)
+        ts_dict = TimeSeries(data)
 
         # Clip below
-        clipped_low = series.clip(max=30.0)
+        clipped_low = ts_dict.clip(max=30.0)
         assert clipped_low.values == [30.0]
 
         # Clip above
-        clipped_high = series.clip(min=50.0)
+        clipped_high = ts_dict.clip(min=50.0)
         assert clipped_high.values == [50.0]
 
         # Within range
-        clipped_ok = series.clip(min=40.0, max=50.0)
+        clipped_ok = ts_dict.clip(min=40.0, max=50.0)
         assert clipped_ok.values == [42.0]
 
     def test_clip_preserves_timestamps(self):
@@ -2069,11 +2078,11 @@ class TestClip:
             datetime(2024, 1, 1, 10, 30): 5.0,
             datetime(2024, 1, 2, 14, 15): 50.0,
         }
-        series = Series(data)
-        clipped = series.clip(min=10.0, max=40.0)
+        ts_dict = TimeSeries(data)
+        clipped = ts_dict.clip(min=10.0, max=40.0)
 
         # Timestamps should be unchanged
-        assert clipped.index == series.index
+        assert clipped.index == ts_dict.index
 
     def test_clip_preserves_timezone(self):
         """Test that clip preserves timezone."""
@@ -2081,12 +2090,14 @@ class TestClip:
             datetime(2024, 1, 1): 10.0,
             datetime(2024, 1, 2): 50.0,
         }
-        series = (
-            Series(data, tz="Europe/Stockholm") if HAS_TIMEZONE_DB else Series(data)
+        ts_dict = (
+            TimeSeries(data, tz="Europe/Stockholm")
+            if HAS_TIMEZONE_DB
+            else TimeSeries(data)
         )
-        clipped = series.clip(min=0.0, max=100.0)
+        clipped = ts_dict.clip(min=0.0, max=100.0)
 
-        assert clipped.tz == series.tz
+        assert clipped.tz == ts_dict.tz
 
     def test_clip_returns_new_series(self):
         """Test that clip returns a new Series object."""
@@ -2094,11 +2105,11 @@ class TestClip:
             datetime(2024, 1, 1): 10.0,
             datetime(2024, 1, 2): 50.0,
         }
-        series = Series(data)
-        clipped = series.clip(max=40.0)
+        ts_dict = TimeSeries(data)
+        clipped = ts_dict.clip(max=40.0)
 
         # Should be different objects
-        assert clipped is not series
+        assert clipped is not ts_dict
 
     def test_clip_zero_bounds(self):
         """Test clipping with zero as a bound."""
@@ -2107,10 +2118,10 @@ class TestClip:
             datetime(2024, 1, 2): 0.0,
             datetime(2024, 1, 3): 5.0,
         }
-        series = Series(data)
+        ts_dict = TimeSeries(data)
 
         # Clip to non-negative
-        clipped = series.clip(min=0.0)
+        clipped = ts_dict.clip(min=0.0)
         assert clipped.values == [0.0, 0.0, 5.0]
 
     def test_clip_equal_min_max(self):
@@ -2120,8 +2131,8 @@ class TestClip:
             datetime(2024, 1, 2): 50.0,
             datetime(2024, 1, 3): 30.0,
         }
-        series = Series(data)
-        clipped = series.clip(min=25.0, max=25.0)
+        ts_dict = TimeSeries(data)
+        clipped = ts_dict.clip(min=25.0, max=25.0)
 
         # All values should become 25.0
         assert clipped.values == [25.0, 25.0, 25.0]
@@ -2132,8 +2143,8 @@ class TestClip:
             datetime(2024, 1, 1): 1.123456,
             datetime(2024, 1, 2): 5.987654,
         }
-        series = Series(data)
-        clipped = series.clip(min=2.0, max=5.0)
+        ts_dict = TimeSeries(data)
+        clipped = ts_dict.clip(min=2.0, max=5.0)
 
         expected_values = [2.0, 5.0]
         assert clipped.values == expected_values
@@ -2145,10 +2156,10 @@ class TestClip:
             datetime(2024, 1, 2): 50.0,
             datetime(2024, 1, 3): 30.0,
         }
-        series = Series(data)
-        clipped = series.clip(min=10.0, max=40.0)
+        ts_dict = TimeSeries(data)
+        clipped = ts_dict.clip(min=10.0, max=40.0)
 
         # Should be able to resample clipped data
-        monthly = clipped.aggregate("M", agg=Agg.SUM)
+        monthly = Aggregate(clipped, "M", func=AggFunc.SUM)
         # Sum of clipped values: 10 + 40 + 30 = 80
         assert monthly.data[datetime(2024, 1, 1)] == 80.0

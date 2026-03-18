@@ -1,7 +1,7 @@
 """Plotting demo: bars on primary axis, cumulative line on secondary axis."""
 
 from datetime import datetime
-from ts_tools import Series, Agg, plot_bar, plot_line
+from ts_tools import TimeSeries, AggFunc, plot_bar, plot_line
 import matplotlib.pyplot as plt
 
 # Create sample data: daily measurements over 3 months
@@ -23,25 +23,31 @@ data = {
     datetime(2024, 3, 29): 13,
 }
 
-series = Series(data)
+ts_dict = TimeSeries(data)
+
+# Create daily series for weekly aggregation
+from ts_tools import Aggregate
+
+daily_series = Aggregate(ts_dict, "D", func=AggFunc.SUM)
 
 # Create cumulative series
 cumulative_data = {}
 cumulative_sum = 0
-for ts in sorted(series.index):
-    cumulative_sum += series.data[ts]
+for ts in sorted(ts_dict.index):
+    cumulative_sum += ts_dict.data[ts]
     cumulative_data[ts] = cumulative_sum
 
-cumulative_series = Series(cumulative_data)
+cumulative_ts_dict = TimeSeries(cumulative_data)
+cumulative_series = Aggregate(cumulative_ts_dict, "D", func=AggFunc.SUM)
 
 # Create figure with primary axis
 fig, ax_primary = plt.subplots(figsize=(12, 6))
 
 # Plot weekly bars on primary axis
 axes = plot_bar(
-    series,
+    daily_series,
     periods=["W"],
-    agg=Agg.SUM,
+    func=AggFunc.SUM,
     ax=ax_primary,
     labels=["Weekly Total"],
 )
@@ -50,7 +56,7 @@ axes = plot_bar(
 axes_secondary = plot_line(
     cumulative_series,
     periods=["D"],
-    agg=Agg.MEAN,  # MEAN keeps original values since daily data is already one point per day
+    func=AggFunc.SUM,
     ax=ax_primary,
     reuse_y=False,
     labels=["Cumulative Total"],

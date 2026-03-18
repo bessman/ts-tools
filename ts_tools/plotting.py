@@ -4,8 +4,8 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, Optional, Sequence
 
-from .types import Agg, CalendarPeriod
-from .series import Series
+from .types import AggFunc, CalendarPeriod
+from .series import Aggregate
 
 try:
     from matplotlib.axes import Axes
@@ -81,32 +81,33 @@ def _calculate_bar_widths(
 
 
 def _prepare_multiperiod_plot(
-    series: "Series",
-    periods: Sequence[CalendarPeriod],
-    agg: Agg,
+    aggregate: "Aggregate",
+    periods: Optional[Sequence[CalendarPeriod]],
+    func: AggFunc,
     ax: Axes | None,
     labels: Optional[Sequence[str]],
-) -> tuple[Axes, list[tuple[int, CalendarPeriod, "Series", str]]]:
+) -> tuple[Axes, list[tuple[int, CalendarPeriod, "Aggregate", str]]]:
     """Helper function to prepare data for multi-period plots.
 
     Parameters
     ----------
-    series:
-        The Series instance to prepare for plotting.
+    aggregate:
+        The Aggregate instance to prepare for plotting.
     periods:
-        Sequence of resampling periods ("Y", "M", "W", "D").
-    agg:
+        Sequence of resampling periods ("Y", "M", "W", "D"), or None to use
+        the aggregate's existing aggregation period.
+    func:
         Aggregation function to apply when resampling.
     ax:
         Existing matplotlib Axes to draw into. If None, create a new figure/axes.
     labels:
-        Optional labels for each resampled series (same length as `periods`).
+        Optional labels for each resampled aggregate (same length as `periods`).
 
     Returns
     -------
     tuple:
         - Axes: The matplotlib axes to plot into
-        - list: Prepared plot data as tuples of (plot_index, period, resampled_series, label)
+        - list: Prepared plot data as tuples of (plot_index, period, resampled_aggregate, label)
                sorted by period coarseness (coarsest first)
     """
     if not PLOTTING_AVAILABLE:
@@ -115,6 +116,10 @@ def _prepare_multiperiod_plot(
         )
 
     import matplotlib.pyplot as plt
+
+    # If periods is None, use the aggregation's period
+    if periods is None:
+        periods = [aggregate.agg_period]
 
     # Validate inputs
     if not periods:
@@ -149,8 +154,8 @@ def _prepare_multiperiod_plot(
 
     prepared_data = []
     for plot_index, (original_index, period) in enumerate(periods_with_indices):
-        # Resample series for this period
-        resampled = series.aggregate(period, agg=agg)
+        # Resample aggregate for this period
+        resampled = aggregate.aggregate(period, func=func)
 
         # Skip if no data
         if len(resampled) == 0:
@@ -162,9 +167,9 @@ def _prepare_multiperiod_plot(
 
 
 def _execute_multiperiod_plot(
-    series: "Series",
-    periods: Sequence[CalendarPeriod],
-    agg: Agg,
+    aggregate: "Aggregate",
+    periods: Optional[Sequence[CalendarPeriod]],
+    func: AggFunc,
     ax: Axes | None,
     labels: Optional[Sequence[str]],
     reuse_y: bool,
@@ -175,16 +180,17 @@ def _execute_multiperiod_plot(
 
     Parameters
     ----------
-    series:
-        The Series instance to plot.
+    aggregate:
+        The Aggregate instance to plot.
     periods:
-        Sequence of resampling periods ("Y", "M", "W", "D").
-    agg:
+        Sequence of resampling periods ("Y", "M", "W", "D"), or None to use
+        the aggregate's existing aggregation period.
+    func:
         Aggregation function to apply when resampling.
     ax:
         Existing matplotlib Axes to draw into. If None, create a new figure/axes.
     labels:
-        Optional labels for each resampled series (same length as `periods`).
+        Optional labels for each resampled aggregate (same length as `periods`).
     reuse_y:
         If True, plot on the primary y-axis. If False, create a secondary y-axis.
     plot_config:
@@ -198,7 +204,7 @@ def _execute_multiperiod_plot(
         List of axes used (either [ax] or [ax, ax_secondary]).
     """
     # Prepare plot data using helper
-    ax, prepared_data = _prepare_multiperiod_plot(series, periods, agg, ax, labels)
+    ax, prepared_data = _prepare_multiperiod_plot(aggregate, periods, func, ax, labels)
 
     from matplotlib.dates import date2num
 
@@ -219,7 +225,7 @@ def _execute_multiperiod_plot(
         # Convert timestamps to matplotlib date numbers
         x_positions = date2num(timestamps)  # type: ignore[no-untyped-call]
 
-        # Prepare kwargs for this series
+        # Prepare kwargs for this aggregate
         plot_kwargs = kwargs.copy()
 
         # Apply automatic alpha if not specified
@@ -320,34 +326,35 @@ STEP_CONFIG = PlotConfig(
 
 
 def plot_bar(
-    series: "Series",
-    periods: Sequence[CalendarPeriod],
+    aggregate: "Aggregate",
+    periods: Optional[Sequence[CalendarPeriod]] = None,
     *,
-    agg: Agg = Agg.SUM,
+    func: AggFunc = AggFunc.SUM,
     ax: Axes | None = None,
     labels: Optional[Sequence[str]] = None,
     reuse_y: bool = True,
     **kwargs: Any,
 ) -> list[Axes]:
     """
-    Plot the series resampled at multiple time granularities as overlapping bars.
+    Plot the aggregate resampled at multiple time granularities as overlapping bars.
 
-    Each period produces a separate resampled series displayed as bars with widths
+    Each period produces a separate resampled aggregate displayed as bars with widths
     matching the actual time period (1 day, 7 days, variable months/years).
     Bars overlap with transparency and z-ordering for visual clarity.
 
     Parameters
     ----------
-    series:
-        The Series instance to plot.
+    aggregate:
+        The Aggregate instance to plot.
     periods:
         Sequence of resampling periods ("Y", "M", "W", "D").
-    agg:
+        If None, uses the aggregate's existing aggregation period.
+    func:
         Aggregation function to apply when resampling.
     ax:
         Existing matplotlib Axes to draw into. If None, create a new figure/axes.
     labels:
-        Optional labels for each resampled series (same length as `periods`).
+        Optional labels for each resampled aggregate (same length as `periods`).
         If None, automatic labels like "Daily (D)" are generated.
     reuse_y:
         If True (default), plot on the primary y-axis. If False, create a secondary
@@ -368,38 +375,39 @@ def plot_bar(
         (empty) and secondary axis (with data).
     """
     return _execute_multiperiod_plot(
-        series, periods, agg, ax, labels, reuse_y, BAR_CONFIG, **kwargs
+        aggregate, periods, func, ax, labels, reuse_y, BAR_CONFIG, **kwargs
     )
 
 
 def plot_line(
-    series: "Series",
-    periods: Sequence[CalendarPeriod],
+    aggregate: "Aggregate",
+    periods: Optional[Sequence[CalendarPeriod]] = None,
     *,
-    agg: Agg = Agg.SUM,
+    func: AggFunc = AggFunc.SUM,
     ax: Axes | None = None,
     labels: Optional[Sequence[str]] = None,
     reuse_y: bool = True,
     **kwargs: Any,
 ) -> list[Axes]:
     """
-    Plot the series resampled at multiple time granularities as line plots.
+    Plot the aggregate resampled at multiple time granularities as line plots.
 
-    Each period produces a separate resampled series displayed as a line.
+    Each period produces a separate resampled aggregate displayed as a line.
     Lines are layered with automatic styling for visual clarity.
 
     Parameters
     ----------
-    series:
-        The Series instance to plot.
+    aggregate:
+        The Aggregate instance to plot.
     periods:
         Sequence of resampling periods ("Y", "M", "W", "D").
-    agg:
+        If None, uses the aggregate's existing aggregation period.
+    func:
         Aggregation function to apply when resampling.
     ax:
         Existing matplotlib Axes to draw into. If None, create a new figure/axes.
     labels:
-        Optional labels for each resampled series (same length as `periods`).
+        Optional labels for each resampled aggregate (same length as `periods`).
         If None, automatic labels like "Daily (D)" are generated.
     reuse_y:
         If True (default), plot on the primary y-axis. If False, create a secondary
@@ -420,38 +428,39 @@ def plot_line(
         (empty) and secondary axis (with data).
     """
     return _execute_multiperiod_plot(
-        series, periods, agg, ax, labels, reuse_y, LINE_CONFIG, **kwargs
+        aggregate, periods, func, ax, labels, reuse_y, LINE_CONFIG, **kwargs
     )
 
 
 def plot_scatter(
-    series: "Series",
-    periods: Sequence[CalendarPeriod],
+    aggregate: "Aggregate",
+    periods: Optional[Sequence[CalendarPeriod]] = None,
     *,
-    agg: Agg = Agg.SUM,
+    func: AggFunc = AggFunc.SUM,
     ax: Axes | None = None,
     labels: Optional[Sequence[str]] = None,
     reuse_y: bool = True,
     **kwargs: Any,
 ) -> list[Axes]:
     """
-    Plot the series resampled at multiple time granularities as scatter plots.
+    Plot the aggregate resampled at multiple time granularities as scatter plots.
 
-    Each period produces a separate resampled series displayed as scatter points.
+    Each period produces a separate resampled aggregate displayed as scatter points.
     Points are layered with automatic styling for visual clarity.
 
     Parameters
     ----------
-    series:
-        The Series instance to plot.
+    aggregate:
+        The Aggregate instance to plot.
     periods:
         Sequence of resampling periods ("Y", "M", "W", "D").
-    agg:
+        If None, uses the aggregate's existing aggregation period.
+    func:
         Aggregation function to apply when resampling.
     ax:
         Existing matplotlib Axes to draw into. If None, create a new figure/axes.
     labels:
-        Optional labels for each resampled series (same length as `periods`).
+        Optional labels for each resampled aggregate (same length as `periods`).
         If None, automatic labels like "Daily (D)" are generated.
     reuse_y:
         If True (default), plot on the primary y-axis. If False, create a secondary
@@ -472,39 +481,40 @@ def plot_scatter(
         (empty) and secondary axis (with data).
     """
     return _execute_multiperiod_plot(
-        series, periods, agg, ax, labels, reuse_y, SCATTER_CONFIG, **kwargs
+        aggregate, periods, func, ax, labels, reuse_y, SCATTER_CONFIG, **kwargs
     )
 
 
 def plot_step(
-    series: "Series",
-    periods: Sequence[CalendarPeriod],
+    aggregate: "Aggregate",
+    periods: Optional[Sequence[CalendarPeriod]] = None,
     *,
-    agg: Agg = Agg.SUM,
+    func: AggFunc = AggFunc.SUM,
     ax: Axes | None = None,
     labels: Optional[Sequence[str]] = None,
     reuse_y: bool = True,
     **kwargs: Any,
 ) -> list[Axes]:
     """
-    Plot the series resampled at multiple time granularities as step plots.
+    Plot the aggregate resampled at multiple time granularities as step plots.
 
-    Each period produces a separate resampled series displayed as a step plot.
+    Each period produces a separate resampled aggregate displayed as a step plot.
     Step plots are useful for showing constant values between timestamps.
     Steps are layered with automatic styling for visual clarity.
 
     Parameters
     ----------
-    series:
-        The Series instance to plot.
+    aggregate:
+        The Aggregate instance to plot.
     periods:
         Sequence of resampling periods ("Y", "M", "W", "D").
-    agg:
+        If None, uses the aggregate's existing aggregation period.
+    func:
         Aggregation function to apply when resampling.
     ax:
         Existing matplotlib Axes to draw into. If None, create a new figure/axes.
     labels:
-        Optional labels for each resampled series (same length as `periods`).
+        Optional labels for each resampled aggregate (same length as `periods`).
         If None, automatic labels like "Daily (D)" are generated.
     reuse_y:
         If True (default), plot on the primary y-axis. If False, create a secondary
@@ -525,5 +535,5 @@ def plot_step(
         (empty) and secondary axis (with data).
     """
     return _execute_multiperiod_plot(
-        series, periods, agg, ax, labels, reuse_y, STEP_CONFIG, **kwargs
+        aggregate, periods, func, ax, labels, reuse_y, STEP_CONFIG, **kwargs
     )
