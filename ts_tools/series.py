@@ -616,7 +616,7 @@ class Aggregate:
 
     def aggregate(
         self,
-        period: CalendarPeriod,
+        period: Optional[CalendarPeriod] = None,
         *,
         func: AggFunc = AggFunc.SUM,
     ) -> Aggregate:
@@ -632,6 +632,7 @@ class Aggregate:
         ----------
         period:
             Target resampling period: "Y" year, "M" month, "W" week, "D" day.
+            If not provided, reuses the current aggregation period.
         func:
             Aggregation method to apply:
             - "sum":    Sum of values in the bucket.
@@ -666,6 +667,10 @@ class Aggregate:
             If attempting to upsample (e.g., weekly → daily), which would
             require raw data. Create a new Aggregate from TimeSeries instead.
         """
+        # Use current period if not specified
+        if period is None:
+            period = self._period
+
         # Define period hierarchy (finer to coarser)
         period_order = {"D": 0, "W": 1, "M": 2, "Y": 3}
 

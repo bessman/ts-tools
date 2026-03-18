@@ -1555,6 +1555,24 @@ class TestIntegration:
                 expected_sum = mean_result.data[ts] * count_result.data[ts]
                 assert abs(sum_result.data[ts] - expected_sum) < 0.001
 
+    def test_aggregate_period_reuse(self, naive_data):
+        """Test that aggregate() reuses period when not provided."""
+        ts_dict = TimeSeries(naive_data)
+
+        # Create monthly aggregate with SUM
+        monthly_sum = Aggregate(ts_dict, "M", func=AggFunc.SUM)
+        assert monthly_sum.agg_period == "M"
+
+        # Re-aggregate without specifying period - should stay monthly
+        monthly_mean = monthly_sum.aggregate(func=AggFunc.MEAN)
+        assert monthly_mean.agg_period == "M"
+
+        # Verify the data is the same (since each bucket has one value after SUM)
+        assert len(monthly_mean) == len(monthly_sum)
+        for ts in monthly_sum.index:
+            assert ts in monthly_mean.data
+            assert monthly_sum.data[ts] == monthly_mean.data[ts]
+
 
 # ---- Type and value conversion tests ----
 
