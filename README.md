@@ -13,13 +13,13 @@ Convenience utilities for low frequency time series data.
 ## Installation
 
 ```bash
-pip install ts-tools
+pip install .
 ```
 
 For plotting support:
 
 ```bash
-pip install ts-tools[plot]
+pip install .[plot]
 ```
 
 ## Usage
